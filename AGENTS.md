@@ -257,13 +257,15 @@ Assisted-by: <harness>:<model>
   graphics chunks before `renderOtherEntities()`. Blitting uses
   `DrawTextureRec` with a negative source height (`{0, 0, width, -height}`) to
   undo the vertical flip of render textures.
-- Exact static-graphics predicate: for a nonzero `graphicsLayer[i][j]` id,
-  look up the entity id in `IdsMapComponent`; bake only if the entity exists,
-  has `AABBComponent`, `SolidComponent`, and `TileComponent`, and does **not**
-  have `TextureComponent`. Dynamic cells (e.g. question blocks, bricks) stay
-  on the `renderOtherEntities()` pass over `TextureComponent + TileComponent +
-  AABBComponent` entities; cells with no matching entity stay un-baked
-  (including `playground_world.tmx`'s currently invisible tiles).
+- Static-graphics predicate: for a nonzero `graphicsLayer[i][j]` id, look up
+  the entity id in `IdsMapComponent`. Cells without a valid entity (`entId < 0`,
+  missing entity, or entity lacking `AABBComponent`/`SolidComponent`/`TileComponent`)
+  are background decoration (clouds, hills, bushes) and are baked into the
+  background chunk over the background tile so they stay behind entities.
+  Valid entities are baked into the graphics cache only if they do **not** have
+  `TextureComponent`; dynamic cells (e.g. question blocks, bricks) stay on the
+  `renderOtherEntities()` pass over `TextureComponent + TileComponent +
+  AABBComponent` entities.
 - `buildStaticCaches()` starts by unloading existing chunks, logs an error and
   throws `std::runtime_error` if `IdsMapComponent` is missing or any
   `LoadRenderTexture` is invalid (`IsRenderTextureValid`), unloading all chunks
