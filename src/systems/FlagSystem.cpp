@@ -42,10 +42,13 @@ void FlagSystem::tick(World *world, float delta) {
                 winnerAABB->collisionBox_.y += std::min(0.5f, flagPoleBottom_ - winnerAABB->bottom());
             }
 
-            bool flagAtBottom = !hasFlag ||
-                    winningFlag_->get<AABBComponent>()->bottom() >= flagPoleBottom_ - 0.5f;
-            if (flagAtBottom && winnerAABB->bottom() >= flagPoleBottom_ - 0.5f) {
-                winnerAABB->setBottom(flagPoleBottom_);
+            bool flagAtBottom = hasFlag
+                    ? winningFlag_->get<AABBComponent>()->bottom() >= flagPoleBottom_ - 0.5f
+                    : winnerAABB->bottom() >= flagPoleBottom_ - 0.5f;
+            if (flagAtBottom) {
+                if (!hasFlag) {
+                    winnerAABB->setBottom(flagPoleBottom_);
+                }
                 state_ = WALKING_TO_CASTE;
                 winner_->get<PlayerComponent>()->sit = false;
                 if (!winner_->has<GravityComponent>()) {
@@ -181,6 +184,13 @@ void FlagSystem::receive(World *world, const CollisionWithFinalPoleEvent &collis
     winner_->get<PlayerComponent>()->sit = true;
     winner_->get<CommandComponent>()->enable = false;
     winner_->remove<GravityComponent>();
+    if (winner_->has<KineticComponent>()) {
+        auto kinetic = winner_->get<KineticComponent>();
+        kinetic->speedX_ = 0.0f;
+        kinetic->speedY_ = 0.0f;
+        kinetic->accX_ = 0.0f;
+        kinetic->accY_ = 0.0f;
+    }
 
     // froze all the entities
     world->each<WalkComponent, KineticComponent>(

@@ -9,6 +9,8 @@
 #include "TestWorld.h"
 #include "Log.h"
 #include "systems/FlagSystem.h"
+#include "systems/IdsMapSystem.h"
+#include "systems/PhysicSystem.h"
 
 namespace {
 
@@ -183,6 +185,57 @@ TEST_F(FlagSystemTest, RepeatPoleCollisionWhileActiveIsIgnored) {
 
     EXPECT_FALSE(flagSys->isActive());
     EXPECT_EQ(flagSys->getState(), DONE);
+    ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
+}
+
+TEST_F(FlagSystemTest, FlagReachesBottomEvenWhenWinnerIsBlockedByPoleBaseBlock) {
+    WorldScope scope;
+
+    ECS::Entity* staticMap = scope.world->create();
+    staticMap->assign<IdsMapComponent>(24, 48);
+    staticMap->assign<StaticEntitiesMapComponent>();
+    ECS::Entity* kineticMap = scope.world->create();
+    kineticMap->assign<SpacialHashMapComponent>(24, 48);
+    kineticMap->assign<KineticEntitiesMapComponent>();
+
+    // Pole base tile at game col 6, row 12 (192,384 32x32); pole left is 200.
+    ECS::Entity* baseBlock = scope.world->create();
+    baseBlock->assign<AABBComponent>(Rectangle{192.0f, 384.0f, 32.0f, 32.0f});
+    baseBlock->assign<SolidComponent>();
+    baseBlock->assign<TileComponent>();
+    staticMap->get<IdsMapComponent>()->set(
+            static_cast<int>(baseBlock->getEntityId()), 6, 12);
+
+    scope.world->registerSystem(new IdsMapSystem());
+    scope.world->registerSystem(new PhysicSystem());
+    FlagSystem* flagSys = static_cast<FlagSystem*>(
+            scope.world->registerSystem(new FlagSystem()));
+
+    addMapProps(scope.world, "/abs/world_1_2.tmx");
+    makeWinnerFlag(scope.world);
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    ECS::Entity* player = makePlayer(scope.world);
+    player->get<AABBComponent>()->collisionBox_ = Rectangle{168.0f, 352.5f, 32.0f, 32.0f};
+    // Jumping into the pole while still ascending must not let the player fly up.
+    player->get<KineticComponent>()->speedY_ = -2.75f;
+    player->get<KineticComponent>()->accY_ = -7.0f;
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+    ASSERT_TRUE(flagSys->isActive());
+
+    for (int i = 0; i < 10; ++i) {
+        scope.world->tick(0.0f);
+    }
+    EXPECT_GE(player->get<AABBComponent>()->top(), 350.0f);
+
+    for (int i = 0; i < 600 && flagSys->isActive(); ++i) {
+        scope.world->tick(0.0f);
+    }
+
+    EXPECT_FALSE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), DONE);
+    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
     ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
 }
 
