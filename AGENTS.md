@@ -8,8 +8,10 @@ single source of truth; `CLAUDE.md` imports this file. Edit this file, not
 
 Mario Maker clone built without a game engine: C++14, Raylib (window, input,
 audio, 2D drawing), tmxlite for Tiled `.tmx` maps, and the header-only
-redxdev/ECS (`include/ECS.h`). ~7.8k LOC. There is no automated test suite —
-verify changes by building and running the game.
+redxdev/ECS (`include/ECS.h`). ~7.8k LOC. A headless GoogleTest suite covers
+ECS, core components, and logic systems; there are still no graphics or render
+tests, so verify rendering and gameplay changes by building and running the
+game.
 
 ## Build and run
 
@@ -40,14 +42,54 @@ relative to the working directory:
 
 Other available maps: `../assets/maps/map_1.tmx`.
 
+### Run tests
+
+The headless tests use GoogleTest (`find_package(GTest REQUIRED)`), so
+GoogleTest must be installed for `BUILD_TESTING=ON` configure to succeed. From
+the repository root:
+
+```bash
+cmake -S . -B build -DBUILD_TESTING=ON \
+  -DTMXLITE_INCLUDE_DIR=... -DTMXLITE_LIBRARIES=...   # omit if tmxlite is in standard paths
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+Run a single test with `ctest --test-dir build -R <regex>` or
+`./build/tests/mario_maker_tests --gtest_filter=...`. The test target compiles
+as C++17 (the game stays C++14), runs headless and independent of the working
+directory, and never calls `InitWindow`, `InitAudioDevice`, or `LoadTexture`.
+
 Notes:
 
-- No tests, linter, or formatter are configured.
+- No linter or formatter are configured.
 - CMake uses `file(GLOB ...)` over `src/*.cpp`, `src/systems/*.cpp`, and
   `src/renderers/*.cpp`. Re-run `cmake` after adding or removing source files.
 - Controls: P1 arrows + `LeftShift` (sprint) + `Z` (fireball); P2 `WASD` + `F`.
   The second player is disabled at compile time via `SECOND_PLAYER = false` in
   `include/Constants.h`.
+
+## Tests
+
+The headless test target `mario_maker_tests` lives in `tests/` and is built
+only when `BUILD_TESTING=ON`. It links `GTest::gtest_main`, Raylib (pure math
+only), and an explicit list of logic systems: `TimerSystem`,
+`AnimationSystem`, `IdsMapSystem`, `ScoreSystem`, `CameraSystem`, and
+`PhysicSystem`.
+
+Covered:
+
+- ECS core behavior and event subscription/unsubscription (`ECS.h`,
+  `Events.h`)
+- Core components and spatial hash (`Components.h`)
+- `TimerSystem`, `AnimationSystem`, `IdsMapSystem`/spatial hash,
+  `ScoreSystem`, `CameraSystem`, and basic `PhysicSystem` movement/collision
+
+Out of scope:
+
+- `PlayerSystem` / `EnemySystem` AI and gameplay rules
+- `GameMap` map/tileset loading
+- Renderers, audio, `Game`, and `Menu`
 
 ## Commit policy (required)
 
@@ -112,8 +154,8 @@ Assisted-by: <harness>:<model>
   in `include/Components.h`. Entity IDs start at 1 (0 is invalid) and lookups
   are linear scans.
 - Components are plain value types registered with
-  `world.assign<T>(entity, args...)`. Assigning an existing component replaces
-  it. Handles/pointers into component storage are invalidated by `remove` and
+  `entity->assign<T>(args...)`. Assigning an existing component replaces it.
+  Handles/pointers into component storage are invalidated by `remove` and
   similar structural changes — do not cache them across ticks.
 - `world.destroy()` defers deletion until the next tick's `cleanup()`; do not
   rely on immediate destruction while iterating.
