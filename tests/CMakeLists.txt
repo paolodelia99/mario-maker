@@ -30,6 +30,7 @@ set(TEST_SOURCES
     test_lift.cpp
     test_player_lifecycle.cpp
     test_level_transition.cpp
+    test_world1_maps.cpp
 )
 
 add_executable(mario_maker_tests
@@ -54,3 +55,11 @@ target_compile_definitions(mario_maker_tests PRIVATE MARIO_MAKER_ASSETS_DIR="${C
 set_target_properties(mario_maker_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 
 gtest_discover_tests(mario_maker_tests)
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME world1_tmx_converter_check
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/convert_world1_maps.py --check)
+    add_test(NAME world1_sprites_check
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/build_world1_sprites.py --check)
+endif()
