@@ -4,6 +4,7 @@
 
 #include <Components.h>
 #include <iostream>
+#include <stdexcept>
 #include "systems/CameraSystem.h"
 
 void CameraSystem::tick(World *world, float delta) {
@@ -23,11 +24,11 @@ CameraSystem::CameraSystem(const int screenW, const int screenH, const int mapW,
 void CameraSystem::configure(World *world) {
     EntitySystem::configure(world);
 
-    CameraComponent* camera2D = &world->findFirst<CameraComponent>()->get<CameraComponent>().get();
-
-    if (!camera2D) throw std::invalid_argument("Camera Component not found in Camera System");
-
-    pCamera_ = camera2D;
+    ECS::Entity* cameraEntity = world->findFirst<CameraComponent>();
+    if (!cameraEntity) {
+        throw std::invalid_argument("Camera Component not found in Camera System");
+    }
+    pCamera_ = &cameraEntity->get<CameraComponent>().get();
 }
 
 void CameraSystem::unconfigure(World *world) {
