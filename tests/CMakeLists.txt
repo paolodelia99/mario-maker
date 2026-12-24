@@ -18,6 +18,7 @@ set(TEST_SOURCES
     test_timer_animation.cpp
     test_score.cpp
     test_camera.cpp
+    test_physic.cpp
 )
 
 add_executable(mario_maker_tests ${TEST_SOURCES} ${LOGIC_SYSTEM_SOURCES})

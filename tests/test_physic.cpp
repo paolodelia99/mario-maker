@@ -1,0 +1,241 @@
+#include <gtest/gtest.h>
+
+#include <stdexcept>
+
+#include "ECS.h"
+#include "TestWorld.h"
+#include "Components.h"
+#include "Constants.h"
+#include "renderers/TextureId.h"
+#include "systems/PhysicSystem.h"
+
+namespace {
+
+struct MapsSetup {
+    ECS::Entity* staticMapEntity;
+    ECS::Entity* kineticMapEntity;
+    ECS::ComponentHandle<IdsMapComponent> staticIds;
+};
+
+MapsSetup setupMaps(ECS::World* world, unsigned int widthTiles, unsigned int heightTiles) {
+    ECS::Entity* staticMapEntity = world->create();
+    staticMapEntity->assign<IdsMapComponent>(
+            static_cast<int>(widthTiles),
+            static_cast<int>(heightTiles));
+    staticMapEntity->assign<StaticEntitiesMapComponent>();
+
+    ECS::Entity* kineticMapEntity = world->create();
+    kineticMapEntity->assign<SpacialHashMapComponent>(widthTiles, heightTiles);
+    kineticMapEntity->assign<KineticEntitiesMapComponent>();
+
+    return MapsSetup{staticMapEntity, kineticMapEntity, staticMapEntity->get<IdsMapComponent>()};
+}
+
+void registerPhysic(ECS::World* world) {
+    world->registerSystem(new PhysicSystem());
+}
+
+ECS::Entity* addBody(ECS::World* world, Rectangle box, float speedX, float speedY) {
+    ECS::Entity* body = world->create();
+    body->assign<AABBComponent>(box);
+    body->assign<KineticComponent>(speedX, speedY);
+    return body;
+}
+
+} // namespace
+
+TEST(PhysicSystemTest, MissingStaticMapThrowsInvalidArgumentInsteadOfSegfault) {
+    WorldScope scope;
+    ECS::Entity* kineticMap = scope.world->create();
+    kineticMap->assign<SpacialHashMapComponent>(20, 20);
+    kineticMap->assign<KineticEntitiesMapComponent>();
+    registerPhysic(scope.world);
+
+    EXPECT_THROW(scope.world->tick(0.0f), std::invalid_argument);
+}
+
+TEST(PhysicSystemTest, MissingKineticMapThrowsInvalidArgument) {
+    WorldScope scope;
+    ECS::Entity* staticMap = scope.world->create();
+    staticMap->assign<IdsMapComponent>(20, 20);
+    staticMap->assign<StaticEntitiesMapComponent>();
+    registerPhysic(scope.world);
+
+    EXPECT_THROW(scope.world->tick(0.0f), std::invalid_argument);
+}
+
+TEST(PhysicSystemTest, GravityAppliesFrictionAfterSpeedAccumulation) {
+    WorldScope scope;
+    setupMaps(scope.world, 20, 20);
+    ECS::Entity* body = addBody(scope.world, Rectangle{32.0f, 32.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
+    body->assign<GravityComponent>();
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+    auto aabb = body->get<AABBComponent>();
+    auto kinetic = body->get<KineticComponent>();
+    EXPECT_NEAR(kinetic->accY_, GRAVITY, 1e-4f);
+    EXPECT_NEAR(kinetic->speedY_, GRAVITY * FRICTION, 1e-4f);
+    EXPECT_NEAR(aabb->top(), 32.0f, 1e-4f);
+
+    scope.world->tick(0.0f);
+    EXPECT_NEAR(kinetic->accY_, 2.0f * GRAVITY, 1e-4f);
+    EXPECT_NEAR(kinetic->speedY_, (GRAVITY * FRICTION + 2.0f * GRAVITY) * FRICTION, 1e-4f);
+    EXPECT_NEAR(aabb->top(), 32.0f + GRAVITY * FRICTION, 1e-4f);
+}
+
+TEST(PhysicSystemTest, ParachuteReducesGravityAcceleration) {
+    WorldScope scope;
+    setupMaps(scope.world, 20, 20);
+    ECS::Entity* body = addBody(scope.world, Rectangle{32.0f, 32.0f, 32.0f, 32.0f}, 0.0f, 0.3f);
+    body->assign<GravityComponent>();
+    ECS::Entity* parachuteEntity = scope.world->create();
+    parachuteEntity->assign<ParachuteComponent>(body);
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+    auto aabb = body->get<AABBComponent>();
+    auto kinetic = body->get<KineticComponent>();
+    EXPECT_NEAR(aabb->top(), 32.0f + 0.3f, 1e-4f);
+    EXPECT_NEAR(kinetic->accY_, GRAVITY / 2.75f, 1e-4f);
+    EXPECT_NEAR(kinetic->speedY_, (0.3f + GRAVITY / 2.75f) * FRICTION, 1e-4f);
+}
+
+TEST(PhysicSystemTest, ApplyForcesMovesBeforeUpdatingSpeedAndClamps) {
+    {
+        WorldScope scope;
+        setupMaps(scope.world, 20, 20);
+        ECS::Entity* body = addBody(scope.world, Rectangle{0.0f, 0.0f, 32.0f, 32.0f}, 2.5f, -3.0f);
+        registerPhysic(scope.world);
+
+        scope.world->tick(0.0f);
+        auto aabb = body->get<AABBComponent>();
+        auto kinetic = body->get<KineticComponent>();
+        EXPECT_NEAR(aabb->left(), 2.5f, 1e-4f);
+        EXPECT_NEAR(aabb->top(), -3.0f, 1e-4f);
+        EXPECT_FLOAT_EQ(kinetic->speedX_, MAX_SPEED_X);
+        EXPECT_FLOAT_EQ(kinetic->speedY_, -MAX_SPEED_Y);
+    }
+    {
+        WorldScope scope;
+        setupMaps(scope.world, 20, 20);
+        ECS::Entity* body = addBody(scope.world, Rectangle{0.0f, 0.0f, 32.0f, 32.0f}, 0.07f, 0.08f);
+        registerPhysic(scope.world);
+
+        scope.world->tick(0.0f);
+        auto aabb = body->get<AABBComponent>();
+        auto kinetic = body->get<KineticComponent>();
+        EXPECT_NEAR(aabb->left(), 0.07f, 1e-4f);
+        EXPECT_NEAR(aabb->top(), 0.08f, 1e-4f);
+        EXPECT_FLOAT_EQ(kinetic->speedX_, 0.0f);
+        EXPECT_NEAR(kinetic->speedY_, 0.08f * FRICTION, 1e-4f);
+    }
+    {
+        WorldScope scope;
+        setupMaps(scope.world, 20, 20);
+        ECS::Entity* body = addBody(scope.world, Rectangle{32.0f, 32.0f, 32.0f, 32.0f}, 1.0f, 1.0f);
+        body->assign<FrozenComponent>();
+        registerPhysic(scope.world);
+
+        scope.world->tick(0.0f);
+        auto aabb = body->get<AABBComponent>();
+        EXPECT_FLOAT_EQ(aabb->left(), 32.0f);
+        EXPECT_FLOAT_EQ(aabb->top(), 32.0f);
+    }
+}
+
+TEST(PhysicSystemTest, WalkSpeedAndCollisionTagsDriveVelocityAndFlip) {
+    {
+        WorldScope scope;
+        setupMaps(scope.world, 20, 20);
+        ECS::Entity* body = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
+        body->assign<WalkComponent>(0.6f);
+        body->assign<LeftCollisionComponent>();
+        registerPhysic(scope.world);
+
+        scope.world->tick(0.0f);
+        EXPECT_FLOAT_EQ(body->get<WalkComponent>()->speed, 0.6f);
+        EXPECT_NEAR(body->get<AABBComponent>()->left(), 64.6f, 1e-4f);
+    }
+    {
+        WorldScope scope;
+        setupMaps(scope.world, 20, 20);
+        ECS::Entity* body = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
+        body->assign<WalkComponent>(-0.6f);
+        body->assign<LeftCollisionComponent>();
+        registerPhysic(scope.world);
+
+        scope.world->tick(0.0f);
+        EXPECT_FLOAT_EQ(body->get<WalkComponent>()->speed, 0.6f);
+        EXPECT_NEAR(body->get<AABBComponent>()->left(), 64.6f, 1e-4f);
+    }
+    {
+        WorldScope scope;
+        setupMaps(scope.world, 20, 20);
+        ECS::Entity* enemy = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
+        enemy->assign<WalkComponent>(0.6f);
+        enemy->assign<EnemyComponent>(Enemy::GOOMBA);
+        enemy->assign<TextureComponent>(GOOMBA_1);
+        enemy->assign<LeftCollisionComponent>();
+        registerPhysic(scope.world);
+
+        scope.world->tick(0.0f);
+        EXPECT_FLOAT_EQ(enemy->get<WalkComponent>()->speed, 0.6f);
+        EXPECT_TRUE(enemy->get<TextureComponent>()->flipH);
+    }
+    {
+        WorldScope scope;
+        setupMaps(scope.world, 20, 20);
+        ECS::Entity* enemy = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
+        enemy->assign<WalkComponent>(0.6f);
+        enemy->assign<EnemyComponent>(Enemy::GOOMBA);
+        enemy->assign<TextureComponent>(GOOMBA_1);
+        enemy->assign<RightCollisionComponent>();
+        registerPhysic(scope.world);
+
+        scope.world->tick(0.0f);
+        EXPECT_FLOAT_EQ(enemy->get<WalkComponent>()->speed, -0.6f);
+        EXPECT_FALSE(enemy->get<TextureComponent>()->flipH);
+    }
+}
+
+TEST(PhysicSystemTest, FloorLandingSetsBottomCollisionAndKeepsBodyStable) {
+    WorldScope scope;
+    MapsSetup maps = setupMaps(scope.world, 20, 20);
+
+    ECS::Entity* floor = scope.world->create();
+    floor->assign<AABBComponent>(Rectangle{64.0f, 96.0f, 32.0f, 32.0f});
+    floor->assign<SolidComponent>();
+    floor->assign<TileComponent>();
+    maps.staticIds->set(floor->getEntityId(), 2, 3);
+
+    ECS::Entity* body = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.5f);
+    body->assign<SolidComponent>();
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+    auto aabb = body->get<AABBComponent>();
+    EXPECT_NEAR(aabb->bottom(), 96.0f, 1e-4f);
+    EXPECT_NEAR(aabb->left(), 64.0f, 1e-4f);
+    EXPECT_TRUE(body->has<BottomCollisionComponent>());
+    EXPECT_TRUE(floor->has<TopCollisionComponent>());
+
+    scope.world->tick(0.0f);
+    scope.world->tick(0.0f);
+    EXPECT_NEAR(aabb->bottom(), 96.0f, 1e-4f);
+}
+
+TEST(PhysicSystemTest, OutsideMapBodiesAreDestroyed) {
+    WorldScope scope;
+    setupMaps(scope.world, 20, 20);
+
+    ECS::Entity* body = scope.world->create();
+    body->assign<AABBComponent>(Rectangle{1000.0f, 100.0f, 32.0f, 32.0f});
+    const size_t bodyId = body->getEntityId();
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+    EXPECT_TRUE(body->isPendingDestroy());
+    scope.world->cleanup();
+    EXPECT_EQ(scope.world->getById(bodyId), nullptr);
+}
