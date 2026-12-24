@@ -424,6 +424,7 @@ void PhysicSystem::checkIfOutsideWorld(World *world) {
     world->each<AABBComponent>([&](
             Entity* entity,
             ComponentHandle<AABBComponent> aabb) {
+       if (entity->has<PlayerComponent>()) return;
        if ((aabb->right() < 0 || aabb->left() > static_cast<float> (objMap->width_ * GAME_TILE_SIZE))
             || (aabb->top() > objMap->height_ * GAME_TILE_SIZE)) {
            world->destroy(entity);

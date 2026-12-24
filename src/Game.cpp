@@ -244,6 +244,7 @@ void Game::registerSystems() {
     world_->registerSystem(new LiftSystem());
     world_->registerSystem(new PhysicSystem());
     world_->registerSystem(new TileSystem());
+    world_->registerSystem(new PlayerLifecycleSystem());
     world_->registerSystem(new PortalSystem());
     world_->registerSystem(new TimerSystem());
     world_->registerSystem(new FlagSystem());

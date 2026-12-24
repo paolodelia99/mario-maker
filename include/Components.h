@@ -219,7 +219,9 @@ struct PlayerComponent {
     int right = 0;
 };
 
-struct DeadComponent {};
+struct DeadComponent {
+    int ticks = 0;
+};
 
 struct MarioComponent {};
 
