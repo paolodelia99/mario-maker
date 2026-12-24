@@ -35,8 +35,9 @@ map into GPU render textures so the map is drawn once and blitted cheaply.
 - Upgrade the Raylib dependency baseline to pinned v6.2 (latest stable,
   C++17-compatible) and build as C++17.
 - Keep using only the existing libraries: Raylib, tmxlite, redxdev/ECS.
-- Add an opt-in, on-demand session debug log so agents and developers can
-  verify a change by inspecting a run without affecting normal play.
+- Add a lightweight session debug log always written under the gitignored
+  `.agents/logs/` folder; mirror it to the screen only when a flag is set,
+  so agents can verify runs without affecting normal play.
 
 ## Non-goals
 
@@ -226,30 +227,27 @@ graphics grid pass, once in `renderOtherEntities`); excluding dynamic cells
 from the cache removes the grid-pass draw without changing the final image or
 draw order. This should be verified visually.
 
-### 3. Opt-in session debug log
+### 3. Session debug log: file always, screen on flag
 
-Add a small `Log` module (`include/Log.h`, `src/Log.cpp`) enabled only when the
-`MARIO_MAKER_LOG` environment variable is set:
+Add a small `Log` module (`include/Log.h`, `src/Log.cpp`):
 
-- Activation:
-  - unset, empty, or `0`: logging disabled. Do not open/create any file or
-    directory, do not install a Raylib trace callback, and change nothing about
-    normal play (default Raylib output stays as today).
-  - `1`: enable logging to the default path `../.agents/logs/mario_maker.log`
-    relative to the working directory (same convention as assets).
-  - Any other non-empty value: treat as the log file path (relative to cwd or
-    absolute) so agents can direct verification logs elsewhere.
-- Agents enable it only for verification runs, e.g.
-  `MARIO_MAKER_LOG=1 ./mario_maker ../assets/maps/map_1.tmx`.
-- When enabled: create parent directories if missing; truncate per run. If the
-  file cannot be opened, continue logging to stderr only and never crash the
-  game. `.agents/` is already gitignored.
+- **File output (always):** write every run to
+  `../.agents/logs/mario_maker.log` relative to the working directory (same
+  convention as assets; `.agents/` is already gitignored). Create parent
+  directories if missing; truncate per run. If the file cannot be opened,
+  warn on stderr once and mirror the remaining session log to stderr so output
+  is not lost; never crash the game.
+- **Screen mirror (flag):** the log is echoed to the terminal screen only when
+  `MARIO_MAKER_LOG=1` is set in the environment. Unset, empty, or `0`: file
+  output only, with no log lines written to the screen. Agents enable the flag
+  for live verification, e.g. `MARIO_MAKER_LOG=1 ./mario_maker
+  ../assets/maps/map_1.tmx`, or inspect the file after any run.
 - Each line includes a timestamp and level (DEBUG/INFO/WARN/ERROR). Flush each
   line so a crash keeps the tail. Single-threaded code only; no secrets.
-- When enabled, forward Raylib trace levels WARNING and above to this log
-  (set Raylib's trace level to WARNING); ignore lower levels to keep noise
-  down. Do not call Raylib functions inside the trace callback. When logging
-  is disabled, leave Raylib's trace setup untouched.
+- Forward Raylib trace levels WARNING and above to this log (set Raylib's trace
+  level to WARNING); ignore lower levels to keep noise down. Do not call
+  Raylib functions inside the trace callback. Screen echoing of these lines
+  follows the same `MARIO_MAKER_LOG` flag.
 - Log high-signal events, not per-frame spam:
   - process start/exit, CLI map argument, Raylib version, caught exceptions;
   - menu start and game start/return;
@@ -290,11 +288,11 @@ Add a small `Log` module (`include/Log.h`, `src/Log.cpp`) enabled only when the
     coins/mushrooms; spawned entities above/below tiles;
   - enemies, HUD/text, debug collision overlay (`-DDEBUG` build if used), and
     the flag/end-of-level sequence.
-- Inspect the session log after enabled runs: startup, atlas and cache lines,
-  heartbeat cadence, exit summary, Raylib warnings, log directory creation,
-  custom `MARIO_MAKER_LOG` path, and graceful behavior when the log file is
-  unwritable. Run once with logging disabled and confirm no log/directory is
-  created and the game behaves normally.
+- Inspect the session log after file-only runs and with `MARIO_MAKER_LOG=1`:
+  startup, atlas and cache lines, heartbeat cadence, exit summary, Raylib
+  warnings, log directory creation, screen mirror only when flagged, and
+  graceful behavior when the log file is unwritable. Run without the flag and
+  confirm the file is written while the screen receives no log lines.
 - Measure frame CPU time/draw calls before and after (temporarily, using
   `GetFrameTime()`/`GetFPS()` or an external profiler) on both maps; expect
   fewer texture binds and no per-frame map grid scan.
