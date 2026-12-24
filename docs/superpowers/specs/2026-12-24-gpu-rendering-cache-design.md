@@ -35,6 +35,8 @@ map into GPU render textures so the map is drawn once and blitted cheaply.
 - Upgrade the Raylib dependency baseline to pinned v6.2 (latest stable,
   C++17-compatible) and build as C++17.
 - Keep using only the existing libraries: Raylib, tmxlite, redxdev/ECS.
+- Add a permanent lightweight session debug log so agents and developers can
+  inspect what happened during a game run without attaching a profiler.
 
 ## Non-goals
 
@@ -45,7 +47,8 @@ map into GPU render textures so the map is drawn once and blitted cheaply.
 - No refactor of `GameMap`'s per-tile texture loading (those textures are still
   used when baking the cache).
 - No text/font rendering changes (`TextRenderer` already uses one font atlas).
-- No new permanent UI, diagnostics, or benchmark framework.
+- No new permanent UI or benchmark framework; only the session debug log
+  described below is added.
 
 ## Anti-goals
 
@@ -223,6 +226,34 @@ graphics grid pass, once in `renderOtherEntities`); excluding dynamic cells
 from the cache removes the grid-pass draw without changing the final image or
 draw order. This should be verified visually.
 
+### 3. Permanent session debug log
+
+Add a small `Log` module (`include/Log.h`, `src/Log.cpp`) used by the game and
+Raylib's trace callback:
+
+- Log file path: `../.agents/logs/mario_maker.log` relative to the working
+  directory (same convention as assets). Create parent directories if
+  missing; truncate per run. If the file cannot be opened, continue logging to
+  stderr only and never crash the game. `.agents/` is already gitignored.
+- Each line includes a timestamp and level (DEBUG/INFO/WARN/ERROR). Flush each
+  line so a crash keeps the tail. Single-threaded code only; no secrets.
+- Forward Raylib trace levels WARNING and above to this log; ignore lower
+  Raylib levels to keep noise down. Do not call Raylib functions inside the
+  trace callback.
+- Log high-signal events, not per-frame spam:
+  - process start/exit, CLI map argument, Raylib version, caught exceptions;
+  - menu start and game start/return;
+  - map load success/failure (path, dimensions) and world init stages;
+  - atlas load validity per renderer, static cache chunk/tile counts, skipped
+    dynamic/invisible cells, and cache build failures;
+  - game major transitions (restart requested, end-of-level/flag sequence
+    start/end);
+  - a heartbeat at most every 5 seconds with elapsed time, FPS, frame time,
+    and camera/player position;
+  - session summary on loop exit: elapsed time, frames drawn, average FPS.
+- The logger must not alter gameplay or rendering, and must keep overhead
+  negligible (event logs plus a cheap heartbeat check).
+
 ## What is left to the builder
 
 - Exact helper signatures/names, chunk container structure, and atlas source
@@ -249,6 +280,9 @@ draw order. This should be verified visually.
     coins/mushrooms; spawned entities above/below tiles;
   - enemies, HUD/text, debug collision overlay (`-DDEBUG` build if used), and
     the flag/end-of-level sequence.
+- Inspect the session log after normal, long, and failing runs: startup, atlas
+  and cache lines, heartbeat cadence, exit summary, Raylib warnings, log
+  directory creation, and graceful behavior when the log file is unwritable.
 - Measure frame CPU time/draw calls before and after (temporarily, using
   `GetFrameTime()`/`GetFPS()` or an external profiler) on both maps; expect
   fewer texture binds and no per-frame map grid scan.
