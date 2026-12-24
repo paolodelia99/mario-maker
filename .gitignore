@@ -1,3 +1,5 @@
 cmake-build-debug
 .agents/
 docs/superpowers/plans/
+
+build/
