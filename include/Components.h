@@ -139,6 +139,21 @@ struct MapPropertiesComponent {
     std::string nextMap;
 };
 
+struct TransitionRequestComponent {
+    std::string targetMapPath;
+    std::string targetPortalId;
+    bool restartCurrentMap = false;
+};
+
+inline void submitTransitionRequest(ECS::World* world, const TransitionRequestComponent& request) {
+    ECS::Entity* existing = world->findFirst<TransitionRequestComponent>();
+    if (existing) {
+        existing->assign<TransitionRequestComponent>(request);
+    } else {
+        world->create()->assign<TransitionRequestComponent>(request);
+    }
+}
+
 struct QuestionBlockComponent {
 
     QuestionBlockComponent() = default;
@@ -363,7 +378,9 @@ namespace Object {
         COIN_10,
         COIN_30,
         COIN_50,
-        COIN
+        COIN,
+        CASTLE,
+        MOVING_PLATFORM
     };
 
     enum PoleDir {

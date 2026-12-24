@@ -643,6 +643,10 @@ void GameMap::createObject(ECS::Entity *entity, std::vector<tmx::Property> prope
                             TextureId::COIN_50_7,
                             TextureId::COIN_50_8,
                     }, 12);
+                } else if (property.getStringValue() == "CASTLE") {
+                    entity->remove<SolidComponent>();
+                    entity->assign<ObjectComponent>(Object::Type::CASTLE);
+                    entity->assign<TextureComponent>(TextureId::CASTLE_SMALL);
                 }
             } else if (property.getName() == "left") {
                 if (property.getBoolValue()) entity->assign<PoleComponent>(Object::PoleDir::LEFT);

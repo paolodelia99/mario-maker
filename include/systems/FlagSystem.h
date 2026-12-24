@@ -13,15 +13,16 @@ using namespace ECS;
 enum FlagState {
     NONE,
     TAKING_FLAG_DOWN,
-    WALKING_TO_CASTE
+    WALKING_TO_CASTE,
+    DONE
 };
 
 class FlagSystem : public EntitySystem,
                    public EventSubscriber<CollisionWithFinalPoleEvent> {
 public:
-    FlagSystem();
+    FlagSystem() = default;
 
-    ~FlagSystem();
+    ~FlagSystem() override = default;
 
     void tick(World* world, float delta) override;
 
@@ -31,12 +32,20 @@ public:
 
     void receive(World* world, const CollisionWithFinalPoleEvent& collisionWithFinalPole) override;
 
+    bool isActive() const { return active_; }
+
+    FlagState getState() const { return state_; }
+
 private:
-    Entity* winner_;
+    Entity* winner_ = nullptr;
     FlagState state_ = NONE;
-    Entity* winningFlag_;
-    float flagPoleBottom_;
-    Entity *finalPole_;
+    Entity* winningFlag_ = nullptr;
+    float flagPoleBottom_ = 0.0f;
+    Entity* finalPole_ = nullptr;
+    bool active_ = false;
+    float castleDoorX_ = 0.0f;
+    int dirToCastle_ = 1;
+    int doneTicks_ = 0;
 };
 
 #endif //MARIO_MAKER_FLAGSYSTEM_H

@@ -1,0 +1,211 @@
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+#include "ECS.h"
+#include "Components.h"
+#include "Events.h"
+#include "TestWorld.h"
+#include "Log.h"
+#include "systems/FlagSystem.h"
+
+namespace {
+
+class CountingSystem : public ECS::EntitySystem {
+public:
+    int ticks = 0;
+    void tick(ECS::World*, float) override { ++ticks; }
+};
+
+ECS::Entity* makePlayer(ECS::World* world) {
+    ECS::Entity* player = world->create();
+    player->assign<PlayerComponent>();
+    player->assign<CommandComponent>(std::map<Command, int>{});
+    player->assign<AABBComponent>(Rectangle{100.0f, 300.0f, 32.0f, 32.0f});
+    player->assign<KineticComponent>();
+    player->assign<GravityComponent>();
+    player->assign<SolidComponent>();
+    return player;
+}
+
+ECS::Entity* makePole(ECS::World* world, float bottomY) {
+    ECS::Entity* pole = world->create();
+    pole->assign<AABBComponent>(Rectangle{200.0f, bottomY - 304.0f, 16.0f, 304.0f});
+    pole->assign<SolidComponent>();
+    pole->assign<PoleComponent>(Object::PoleDir::RIGHT);
+    pole->assign<ObjectComponent>(Object::FINAL_FLAG_POLE);
+    return pole;
+}
+
+ECS::Entity* makeCastle(ECS::World* world, float leftX, float bottomY) {
+    ECS::Entity* castle = world->create();
+    castle->assign<ObjectComponent>(Object::CASTLE);
+    castle->assign<AABBComponent>(Rectangle{leftX, bottomY - 160.0f, 160.0f, 160.0f});
+    return castle;
+}
+
+ECS::Entity* makeWinnerFlag(ECS::World* world) {
+    ECS::Entity* flag = world->create();
+    flag->assign<WinnerFlagComponent>();
+    flag->assign<AABBComponent>(Rectangle{150.0f, 140.0f, 32.0f, 32.0f});
+    return flag;
+}
+
+ECS::Entity* addMapProps(ECS::World* world, const std::string& nextMap) {
+    ECS::Entity* props = world->create();
+    props->assign<MapPropertiesComponent>(MapPropertiesComponent{nextMap});
+    return props;
+}
+
+class FlagSystemTest : public ::testing::Test {
+protected:
+    static void SetUpTestSuite() { Log::init(); }
+    static void TearDownTestSuite() { Log::shutdown(); }
+};
+
+} // namespace
+
+TEST_F(FlagSystemTest, SequenceLowersFlagWalksToCastleDoorAndPostsNextMap) {
+    WorldScope scope;
+    FlagSystem* flagSys = static_cast<FlagSystem*>(scope.world->registerSystem(new FlagSystem()));
+    CountingSystem* counter = static_cast<CountingSystem*>(
+            scope.world->registerSystem(new CountingSystem()));
+
+    addMapProps(scope.world, "/abs/world_1_2.tmx");
+    makeWinnerFlag(scope.world);
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    ECS::Entity* player = makePlayer(scope.world);
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+
+    EXPECT_TRUE(flagSys->isActive());
+    EXPECT_FALSE(player->get<CommandComponent>()->enable);
+    EXPECT_FALSE(player->has<GravityComponent>());
+
+    for (int i = 0; i < 600; ++i) {
+        scope.world->tick(0.0f);
+    }
+
+    EXPECT_EQ(counter->ticks, 600);
+    EXPECT_FALSE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), DONE);
+    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
+    EXPECT_NEAR(player->get<AABBComponent>()->getCenterX(), 544.0f, 1.0f);
+
+    ECS::Entity* request = scope.world->findFirst<TransitionRequestComponent>();
+    ASSERT_NE(request, nullptr);
+    auto requestComponent = request->get<TransitionRequestComponent>();
+    EXPECT_EQ(requestComponent->targetMapPath, "/abs/world_1_2.tmx");
+    EXPECT_TRUE(requestComponent->targetPortalId.empty());
+    EXPECT_FALSE(requestComponent->restartCurrentMap);
+}
+
+TEST_F(FlagSystemTest, MissingFlagEntityStillCompletes) {
+    WorldScope scope;
+    FlagSystem* flagSys = static_cast<FlagSystem*>(scope.world->registerSystem(new FlagSystem()));
+
+    addMapProps(scope.world, "/abs/world_1_2.tmx");
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    ECS::Entity* player = makePlayer(scope.world);
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+    EXPECT_TRUE(flagSys->isActive());
+
+    for (int i = 0; i < 600; ++i) {
+        scope.world->tick(0.0f);
+    }
+
+    EXPECT_FALSE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), DONE);
+    ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
+    EXPECT_EQ(scope.world->findFirst<TransitionRequestComponent>()
+                      ->get<TransitionRequestComponent>()->targetMapPath,
+              "/abs/world_1_2.tmx");
+}
+
+TEST_F(FlagSystemTest, EmptyNextMapEmitsMenuReturnRequest) {
+    WorldScope scope;
+    FlagSystem* flagSys = static_cast<FlagSystem*>(scope.world->registerSystem(new FlagSystem()));
+
+    addMapProps(scope.world, "");
+    makeWinnerFlag(scope.world);
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    ECS::Entity* player = makePlayer(scope.world);
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+
+    for (int i = 0; i < 600; ++i) {
+        scope.world->tick(0.0f);
+    }
+
+    EXPECT_FALSE(flagSys->isActive());
+    ECS::Entity* request = scope.world->findFirst<TransitionRequestComponent>();
+    ASSERT_NE(request, nullptr);
+    EXPECT_TRUE(request->get<TransitionRequestComponent>()->targetMapPath.empty());
+    EXPECT_FALSE(request->get<TransitionRequestComponent>()->restartCurrentMap);
+}
+
+TEST_F(FlagSystemTest, RepeatPoleCollisionWhileActiveIsIgnored) {
+    WorldScope scope;
+    FlagSystem* flagSys = static_cast<FlagSystem*>(scope.world->registerSystem(new FlagSystem()));
+
+    addMapProps(scope.world, "/abs/world_1_2.tmx");
+    ECS::Entity* flag = makeWinnerFlag(scope.world);
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    ECS::Entity* player = makePlayer(scope.world);
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+
+    for (int i = 0; i < 30; ++i) {
+        scope.world->tick(0.0f);
+    }
+
+    ASSERT_TRUE(flagSys->isActive());
+    ASSERT_EQ(flagSys->getState(), TAKING_FLAG_DOWN);
+    const float flagTopBefore = flag->get<AABBComponent>()->top();
+    const float playerTopBefore = player->get<AABBComponent>()->top();
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+
+    EXPECT_TRUE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), TAKING_FLAG_DOWN);
+    EXPECT_FLOAT_EQ(flag->get<AABBComponent>()->top(), flagTopBefore);
+    EXPECT_FLOAT_EQ(player->get<AABBComponent>()->top(), playerTopBefore);
+
+    for (int i = 0; i < 600; ++i) {
+        scope.world->tick(0.0f);
+    }
+
+    EXPECT_FALSE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), DONE);
+    ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
+}
+
+TEST_F(FlagSystemTest, CastleWithoutPoleComponentDefaultsToRight) {
+    WorldScope scope;
+    FlagSystem* flagSys = static_cast<FlagSystem*>(scope.world->registerSystem(new FlagSystem()));
+
+    addMapProps(scope.world, "/abs/world_1_2.tmx");
+    makeWinnerFlag(scope.world);
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    pole->remove<PoleComponent>();
+    ECS::Entity* player = makePlayer(scope.world);
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+    EXPECT_TRUE(flagSys->isActive());
+
+    for (int i = 0; i < 600; ++i) {
+        scope.world->tick(0.0f);
+    }
+
+    EXPECT_FALSE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), DONE);
+    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
+    EXPECT_NEAR(player->get<AABBComponent>()->getCenterX(), 544.0f, 1.0f);
+}

@@ -23,7 +23,8 @@ std::string uniqueFixturePath(const std::string& tag) {
     return (std::filesystem::temp_directory_path() / filename).string();
 }
 
-void writeFixtureTmx(const std::string& path, const std::string& extraMapProps, const std::string& portalXml) {
+void writeFixtureTmx(const std::string& path, const std::string& extraMapProps,
+                     const std::string& portalXml, const std::string& extraObjects) {
     std::string csv;
     for (int row = 0; row < 15; ++row) {
         for (int col = 0; col < 20; ++col) {
@@ -79,7 +80,7 @@ void writeFixtureTmx(const std::string& path, const std::string& extraMapProps, 
     <property name="left" type="bool" value="false"/>
    </properties>
   </object>
- </objectgroup>
+)XML" << extraObjects << R"XML( </objectgroup>
  <objectgroup id="7" name="portals">
 )XML" << portalXml << R"XML( </objectgroup>
 </map>
@@ -104,8 +105,9 @@ public:
         return std::filesystem::path(path_).filename().string();
     }
 
-    void write(const std::string& extraMapProps = "", const std::string& portalXml = "") const {
-        writeFixtureTmx(path_, extraMapProps, portalXml);
+    void write(const std::string& extraMapProps = "", const std::string& portalXml = "",
+               const std::string& extraObjects = "") const {
+        writeFixtureTmx(path_, extraMapProps, portalXml, extraObjects);
     }
 
 private:
@@ -325,6 +327,41 @@ TEST_F(GameMapTest, LegacyEntitiesUnchangedByHeadlessFlag) {
     const Vector2 spawnP2 = map.getSpawnPositionP2();
     EXPECT_FLOAT_EQ(spawnP2.x, 0.0f);
     EXPECT_FLOAT_EQ(spawnP2.y, 10.0f);
+}
+
+TEST_F(GameMapTest, CastleObjectIsNonSolidWithCastleTexture) {
+    WorldScope scope;
+    TempFixture fixture("castle");
+    const std::string castleXml =
+            R"XML(  <object id="5" x="160" y="128" width="80" height="80">
+   <properties>
+    <property name="type" type="string" value="CASTLE"/>
+   </properties>
+  </object>
+)XML";
+    fixture.write("", "", castleXml);
+
+    GameMap map(fixture.path());
+    map.loadMap(scope.world, false);
+
+    ECS::Entity* castle = nullptr;
+    for (ECS::Entity* ent : scope.world->each<ObjectComponent>()) {
+        if (ent->get<ObjectComponent>()->type == Object::Type::CASTLE) {
+            castle = ent;
+            break;
+        }
+    }
+    ASSERT_NE(castle, nullptr);
+    ASSERT_TRUE(castle->has<TextureComponent>());
+    EXPECT_EQ(castle->get<TextureComponent>()->textureId_, TextureId::CASTLE_SMALL);
+    ASSERT_TRUE(castle->has<AABBComponent>());
+    auto box = castle->get<AABBComponent>();
+    EXPECT_FLOAT_EQ(box->left(), 320.0f);
+    EXPECT_FLOAT_EQ(box->top(), 256.0f);
+    EXPECT_FLOAT_EQ(box->collisionBox_.width, 160.0f);
+    EXPECT_FLOAT_EQ(box->collisionBox_.height, 160.0f);
+    EXPECT_FALSE(castle->has<SolidComponent>());
+    EXPECT_FALSE(castle->has<TileComponent>());
 }
 
 TEST_F(GameMapTest, RepeatedLoadAndUnloadInOneProcessDoesNotCrash) {

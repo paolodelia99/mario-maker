@@ -8,6 +8,7 @@ set(LOGIC_SYSTEM_SOURCES
     ${CMAKE_SOURCE_DIR}/src/systems/ScoreSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/CameraSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/PhysicSystem.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/FlagSystem.cpp
 )
 
 set(TEST_SOURCES
@@ -20,6 +21,7 @@ set(TEST_SOURCES
     test_camera.cpp
     test_physic.cpp
     test_gamemap.cpp
+    test_flag.cpp
 )
 
 add_executable(mario_maker_tests
