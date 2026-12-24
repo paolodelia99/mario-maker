@@ -561,18 +561,14 @@ struct SpacialHashMapComponent {
                 spacialHashmap_.at(x + y * width_).insert(entId);
                 spacialHashmap_.at(x + y * width_).erase(-1);
             } else {
-                std::unordered_set<int> arr;
-                arr.insert(-1);
-                spacialHashmap_.insert({x + y * width_ , arr});
+                spacialHashmap_[x + y * width_] = std::unordered_set<int>{-1};
             }
         }
     }
 
     void clear() {
         for (int i = 0; i < width_ * height_; i++) {
-            std::unordered_set<int> arr;
-            arr.insert(-1);
-            spacialHashmap_.insert({i , arr});
+            spacialHashmap_[i] = std::unordered_set<int>{-1};
         }
     }
 
