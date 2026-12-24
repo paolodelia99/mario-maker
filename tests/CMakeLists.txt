@@ -12,6 +12,7 @@ set(LOGIC_SYSTEM_SOURCES
 
 set(TEST_SOURCES
     test_ecs_core.cpp
+    test_components.cpp
 )
 
 add_executable(mario_maker_tests ${TEST_SOURCES} ${LOGIC_SYSTEM_SOURCES})
