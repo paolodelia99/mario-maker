@@ -16,6 +16,7 @@ set(TEST_SOURCES
     test_spatial_map.cpp
     test_ecs_events.cpp
     test_timer_animation.cpp
+    test_score.cpp
 )
 
 add_executable(mario_maker_tests ${TEST_SOURCES} ${LOGIC_SYSTEM_SOURCES})
