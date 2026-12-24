@@ -415,7 +415,11 @@ std::vector<std::unordered_set<int>> PhysicSystem::getNeighborIds(ComponentHandl
 }
 
 void PhysicSystem::checkIfOutsideWorld(World *world) {
-    auto objMap = world->findFirst<IdsMapComponent, StaticEntitiesMapComponent>()->get<IdsMapComponent>();
+    ECS::Entity* staticMapEntity = world->findFirst<IdsMapComponent, StaticEntitiesMapComponent>();
+    if (!staticMapEntity) {
+        throw std::invalid_argument("There isn't any staticMapEntity!");
+    }
+    ComponentHandle<IdsMapComponent> objMap = staticMapEntity->get<IdsMapComponent>();
 
     world->each<AABBComponent>([&](
             Entity* entity,
