@@ -105,6 +105,8 @@ void Game::initWorld() {
 
     initIdsMap();
 
+    mapRenderer->buildStaticCaches(world_);
+
     registerSystems();
 
     initTextEntities();

@@ -4,6 +4,7 @@
 
 #ifndef MARIO_MAKER_MAPRENDERER_H
 #define MARIO_MAKER_MAPRENDERER_H
+#include <vector>
 #include <raylib.h>
 #include "GameMap.h"
 #include "ECS.h"
@@ -20,9 +21,20 @@ public:
 
     void renderBackground(ECS::World *world);
 
-private:
+    void buildStaticCaches(ECS::World* world);
 
-    void drawGraphicsLayer(unsigned int** mapToRender, ECS::World* world, bool graphics);
+private:
+    struct Chunk {
+        RenderTexture2D target{};
+        int tileX = 0;
+        int tileY = 0;
+    };
+
+    static constexpr int CHUNK_TILES = 32;
+
+    void unloadChunks(std::vector<Chunk>& chunks);
+
+    void drawChunks(const std::vector<Chunk>& chunks);
 
     void renderTexture(TextureId textureId, int x, int y);
 
@@ -30,6 +42,8 @@ private:
 
 private:
     GameMap map_;
+    std::vector<Chunk> backgroundChunks_;
+    std::vector<Chunk> graphicsChunks_;
 };
 
 

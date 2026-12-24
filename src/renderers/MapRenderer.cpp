@@ -2,10 +2,15 @@
 // Created by paolo on 10/01/21.
 //
 
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 #include <Constants.h>
 #include "renderers/MapRenderer.h"
 
 MapRenderer::~MapRenderer() {
+    unloadChunks(backgroundChunks_);
+    unloadChunks(graphicsChunks_);
     map_.unloadTextures();
 }
 
@@ -42,48 +47,125 @@ MapRenderer::MapRenderer(GameMap *map, const char* filepath)
 }
 
 void MapRenderer::render(ECS::World* world, float delta) {
-    drawGraphicsLayer(map_.getGraphicsLayer(), world, true);
+    (void) world;
+    drawChunks(graphicsChunks_);
     renderOtherEntities(world, delta);
 }
 
 void MapRenderer::renderBackground(ECS::World* world) {
-    drawGraphicsLayer(map_.getBackgroundLayer(), world, false);
+    (void) world;
+    drawChunks(backgroundChunks_);
 }
 
-void MapRenderer::drawGraphicsLayer(unsigned int **mapToRender, ECS::World* world, bool graphics) {
+void MapRenderer::unloadChunks(std::vector<Chunk>& chunks) {
+    for (const Chunk& chunk : chunks) {
+        if (IsRenderTextureValid(chunk.target)) {
+            UnloadRenderTexture(chunk.target);
+        }
+    }
+    chunks.clear();
+}
 
-    auto objectMapComponent = world->findFirst<IdsMapComponent>();
+void MapRenderer::drawChunks(const std::vector<Chunk>& chunks) {
+    for (const Chunk& chunk : chunks) {
+        DrawTextureRec(chunk.target.texture,
+                       Rectangle{0, 0, (float) chunk.target.texture.width, -(float) chunk.target.texture.height},
+                       Vector2{(float) (chunk.tileX * GAME_TILE_SIZE), (float) (chunk.tileY * GAME_TILE_SIZE)},
+                       WHITE);
+    }
+}
 
-    for (int i = 0; i < map_.getWidth(); i++)
-    {
-        for (int j = 0; j < map_.getHeight(); j++)
-        {
-            unsigned int id = mapToRender[i][j];
-            if (id != 0)
-            {
-                Texture2D texture2D = map_.getTexture(id);
-                if (!graphics)
-                {
-                    DrawTexture(texture2D, i * 32, j * 32, WHITE);
-                } else {
-                    auto map = objectMapComponent->get<IdsMapComponent>();
-                    int id = map->get(i, j);
-                    auto ent = world->getById(id);
+void MapRenderer::buildStaticCaches(ECS::World* world) {
+    unloadChunks(backgroundChunks_);
+    unloadChunks(graphicsChunks_);
 
-                    if (!ent) continue;
-                    if (!ent->has<AABBComponent, SolidComponent, TileComponent>()) continue;
+    auto idsMapComponent = world->findFirst<IdsMapComponent>();
+    if (!idsMapComponent) {
+        throw std::runtime_error("MapRenderer: IdsMapComponent not found");
+    }
 
-                    if (ent->has<TextureComponent>()) {
-                        auto aabb = ent->get<AABBComponent>();
-                        auto textureComponent = ent->get<TextureComponent>();
+    const int chunkCountX = (int) std::ceil((float) map_.getWidth() / CHUNK_TILES);
+    const int chunkCountY = (int) std::ceil((float) map_.getHeight() / CHUNK_TILES);
+    const int mapPxWidth = map_.getPixelWidth();
+    const int mapPxHeight = map_.getPixelHeight();
 
-                        renderTexture(textureComponent->textureId_, (int) aabb->left(), (int) aabb->top());
-                    } else {
-                        DrawTexture(texture2D, i * 32, j * 32, WHITE);
-                    }
+    for (int cy = 0; cy < chunkCountY; ++cy) {
+        for (int cx = 0; cx < chunkCountX; ++cx) {
+            const int tileX = cx * CHUNK_TILES;
+            const int tileY = cy * CHUNK_TILES;
+            const int pixelWidth = std::min(CHUNK_TILES * GAME_TILE_SIZE, mapPxWidth - tileX * GAME_TILE_SIZE);
+            const int pixelHeight = std::min(CHUNK_TILES * GAME_TILE_SIZE, mapPxHeight - tileY * GAME_TILE_SIZE);
+
+            Chunk bg{};
+            bg.tileX = tileX;
+            bg.tileY = tileY;
+            bg.target = LoadRenderTexture(pixelWidth, pixelHeight);
+            if (!IsRenderTextureValid(bg.target)) {
+                unloadChunks(backgroundChunks_);
+                unloadChunks(graphicsChunks_);
+                throw std::runtime_error("MapRenderer: failed to create static map cache");
+            }
+            SetTextureFilter(bg.target.texture, TEXTURE_FILTER_POINT);
+            backgroundChunks_.push_back(bg);
+
+            Chunk gfx{};
+            gfx.tileX = tileX;
+            gfx.tileY = tileY;
+            gfx.target = LoadRenderTexture(pixelWidth, pixelHeight);
+            if (!IsRenderTextureValid(gfx.target)) {
+                unloadChunks(backgroundChunks_);
+                unloadChunks(graphicsChunks_);
+                throw std::runtime_error("MapRenderer: failed to create static map cache");
+            }
+            SetTextureFilter(gfx.target.texture, TEXTURE_FILTER_POINT);
+            graphicsChunks_.push_back(gfx);
+        }
+    }
+
+    auto idsMap = idsMapComponent->get<IdsMapComponent>();
+    auto backgroundLayer = map_.getBackgroundLayer();
+    auto graphicsLayer = map_.getGraphicsLayer();
+
+    for (const Chunk& chunk : backgroundChunks_) {
+        BeginTextureMode(chunk.target);
+        ClearBackground(BLANK);
+        for (int i = chunk.tileX; i < std::min(chunk.tileX + CHUNK_TILES, map_.getWidth()); ++i) {
+            for (int j = chunk.tileY; j < std::min(chunk.tileY + CHUNK_TILES, map_.getHeight()); ++j) {
+                unsigned int id = backgroundLayer[i][j];
+                if (id != 0) {
+                    DrawTexture(map_.getTexture(id),
+                                (i - chunk.tileX) * GAME_TILE_SIZE,
+                                (j - chunk.tileY) * GAME_TILE_SIZE,
+                                WHITE);
                 }
             }
         }
+        EndTextureMode();
+    }
+
+    for (const Chunk& chunk : graphicsChunks_) {
+        BeginTextureMode(chunk.target);
+        ClearBackground(BLANK);
+        for (int i = chunk.tileX; i < std::min(chunk.tileX + CHUNK_TILES, map_.getWidth()); ++i) {
+            for (int j = chunk.tileY; j < std::min(chunk.tileY + CHUNK_TILES, map_.getHeight()); ++j) {
+                unsigned int id = graphicsLayer[i][j];
+                if (id == 0) continue;
+
+                int entId = idsMap->get(i, j);
+                if (entId < 0) continue;
+
+                auto ent = world->getById(entId);
+                if (!ent) continue;
+                if (!ent->has<AABBComponent, SolidComponent, TileComponent>()) continue;
+                if (ent->has<TextureComponent>()) continue;
+
+                DrawTexture(map_.getTexture(id),
+                            (i - chunk.tileX) * GAME_TILE_SIZE,
+                            (j - chunk.tileY) * GAME_TILE_SIZE,
+                            WHITE);
+            }
+        }
+        EndTextureMode();
     }
 }
 
