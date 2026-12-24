@@ -208,6 +208,7 @@ struct LeftCollisionComponent {};
 struct BounceComponent {
 
     int getHeight() {
+        if (frames <= 0) return 0;
         frames--;
         return height[frames];
     }
@@ -318,7 +319,7 @@ struct AnimationComponent {
                 bool loop = true
     ) : textures{std::move(textures)},
         duration{duration},
-        counter{duration},
+        counter{0},
         flipH{flipH},
         flipV{flipV},
         loop{loop} {}
@@ -334,10 +335,9 @@ struct AnimationComponent {
 
 struct TileTexture_
 {
-    Texture2D texture;
-    int8_t id;
+    Texture2D texture{};
+    unsigned int id = 0;
 };
-typedef TileTexture_* TileTexture;
 
 struct TileComponent {};
 
@@ -522,8 +522,8 @@ struct IdsMapComponent {
     }
 
     void set(size_t entId, int x, int y) {
-        if (x < width_ && y < height_) {
-            idsMatrix_.at(x + y * width_) =  entId;
+        if (x >= 0 && y >= 0 && x < (int) width_ && y < (int) height_) {
+            idsMatrix_.at(x + y * (int) width_) =  entId;
         }
     }
 

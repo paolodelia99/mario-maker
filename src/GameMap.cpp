@@ -4,23 +4,36 @@
 
 #include <cmath>
 #include <iostream>
+#include <stdexcept>
 #include <Constants.h>
 #include "../include/GameMap.h"
 #include "../include/Log.h"
 
 GameMap::GameMap(std::string filename)
-:name(filename)
+:name(filename),
+ height_(0),
+ width_(0),
+ loaded_(false),
+ graphicsLayer_(nullptr),
+ backgroundLayer_(nullptr)
 {
-    loaded_ = false;
-    width_ = 0;
-    height_ = 0;
 }
 
 GameMap::~GameMap() {
-    for (int i = 0; i < width_; i++)
-    {
-        delete[] graphicsLayer_[i];
-        delete[] backgroundLayer_[i];
+    unloadTextures();
+    if (graphicsLayer_ != nullptr) {
+        for (int i = 0; i < width_; i++)
+        {
+            delete[] graphicsLayer_[i];
+        }
+        delete[] graphicsLayer_;
+    }
+    if (backgroundLayer_ != nullptr) {
+        for (int i = 0; i < width_; i++)
+        {
+            delete[] backgroundLayer_[i];
+        }
+        delete[] backgroundLayer_;
     }
 }
 
@@ -117,7 +130,7 @@ std::set<unsigned int> GameMap::loadLayers(const std::vector<tmx::Layer::Ptr>& l
                 {
                     unsigned int value = tiles.at(i + j * width_).ID;
                     mapToLoad[i][j] = value;
-                    usedTilesSet.insert(value);
+                    if (value != 0) usedTilesSet.insert(value);
                 }
             }
         }
@@ -128,31 +141,44 @@ std::set<unsigned int> GameMap::loadLayers(const std::vector<tmx::Layer::Ptr>& l
 
 Texture2D GameMap::getTexture(const std::string& path, tmx::Vector2u tilePosition, tmx::Vector2u tileSize) {
     Image image = LoadImage(path.c_str());
+    if (!IsImageValid(image) || image.width <= 0 || image.height <= 0) {
+        UnloadImage(image);
+        throw std::runtime_error("Invalid map tile image");
+    }
+
     ImageCrop(&image, (Rectangle){
-        static_cast<float>(tilePosition.x - 16.f),
+        static_cast<float>(tilePosition.x),
         static_cast<float>(tilePosition.y),
         static_cast<float>(tileSize.x),
         static_cast<float>(tileSize.y)});
     ImageResize(&image, 32, 32);
+    if (!IsImageValid(image) || image.width <= 0 || image.height <= 0) {
+        UnloadImage(image);
+        throw std::runtime_error("Invalid map tile image");
+    }
 
     Texture2D texture2D = LoadTextureFromImage(image);
     UnloadImage(image);
+    if (!IsTextureValid(texture2D)) {
+        throw std::runtime_error("Invalid map tile texture");
+    }
 
     return texture2D;
 }
 
 void GameMap::loadMapTiles(std::vector<tmx::Tileset> &tileset, const std::set<unsigned int>& usedTiles) {
+    const unsigned int firstGID = tileset.at(0).getFirstGID();
     const auto& tiles = tileset.at(0).getTiles();
     for(const auto& tile : tiles)
     {
-        if (usedTiles.count(tile.ID))
-        {
-            Texture2D texture2D = getTexture(tile.imagePath, tile.imagePosition, tile.imageSize);
-            TileTexture pTileTexture = static_cast<TileTexture>(malloc(sizeof(TileTexture)));
-            pTileTexture->texture = texture2D;
-            pTileTexture->id = tile.ID;
-            mapTextureTable_.insert(std::make_pair(tile.ID, pTileTexture));
-        }
+        const unsigned int gid = static_cast<unsigned int>(tile.ID) + firstGID;
+        if (!usedTiles.count(gid)) continue;
+
+        Texture2D texture2D = getTexture(tile.imagePath, tile.imagePosition, tile.imageSize);
+        TileTexture_ entry{};
+        entry.texture = texture2D;
+        entry.id = gid;
+        mapTextureTable_.insert_or_assign(gid, entry);
     }
 }
 
@@ -160,9 +186,9 @@ Texture2D GameMap::getTexture(unsigned int id)
 {
     auto it = mapTextureTable_.find(id);
     if (it != mapTextureTable_.end()){
-        return it->second->texture;
+        return it->second.texture;
     } else {
-        throw "Texture not found";
+        throw std::runtime_error("Texture not found");
     }
 }
 
@@ -170,8 +196,11 @@ void GameMap::unloadTextures()
 {
     for (const auto &p : mapTextureTable_)
     {
-        UnloadTexture(p.second->texture);
+        if (IsTextureValid(p.second.texture)) {
+            UnloadTexture(p.second.texture);
+        }
     }
+    mapTextureTable_.clear();
 }
 
 int GameMap::getHeight() const {
@@ -198,7 +227,7 @@ unsigned int **GameMap::getBackgroundLayer() const {
     return backgroundLayer_;
 }
 
-const std::map<unsigned int, TileTexture> &GameMap::getTextureTable() const {
+const std::map<unsigned int, TileTexture_> &GameMap::getTextureTable() const {
     return mapTextureTable_;
 }
 

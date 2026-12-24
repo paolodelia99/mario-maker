@@ -61,18 +61,18 @@ private:
     bool run;
     bool pause;
     bool secondPlayer;
-    ECS::World* world_;
-    GameMap* pMap_;
+    ECS::World* world_ = nullptr;
+    GameMap* pMap_ = nullptr;
     size_t cameraId_;
     const int screenWidth_;
     const int screenHeight_;
     ECS::EntitySystem* animationSystem_;
     SoundSystem* soundSystem_;
-    MapRenderer* mapRenderer;
-    TextureRenderer* textureRenderer;
-    EnemiesRenderer *enemiesRenderer;
-    ObjectRenderer* objectRenderer;
-    TextRenderer* textRenderer_;
+    MapRenderer* mapRenderer = nullptr;
+    TextureRenderer* textureRenderer = nullptr;
+    EnemiesRenderer *enemiesRenderer = nullptr;
+    ObjectRenderer* objectRenderer = nullptr;
+    TextRenderer* textRenderer_ = nullptr;
     bool restart = false;
 };
 

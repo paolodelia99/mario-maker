@@ -2,6 +2,7 @@
 // Created by paolo on 15/01/21.
 //
 
+#include <algorithm>
 #include <cmath>
 #include <unordered_set>
 #include "PhysicSystem.h"
@@ -14,6 +15,14 @@ void PhysicSystem::tick(World *world, float delta) {
     EntitySystem::tick(world, delta);
 
     checkIfOutsideWorld(world);
+
+    for (auto ent : world->each<KineticComponent, AABBComponent>()) {
+        if (ent->has<PlayerComponent>() || ent->has<EnemyComponent>()) continue;
+        ent->remove<TopCollisionComponent>();
+        ent->remove<BottomCollisionComponent>();
+        ent->remove<LeftCollisionComponent>();
+        ent->remove<RightCollisionComponent>();
+    }
 
     applyGravity(world);
 
@@ -43,24 +52,15 @@ PhysicSystem::~PhysicSystem() {
 void PhysicSystem::checkYCollision(Entity *ent1, Entity *ent2) {
     auto aabb = ent1->get<AABBComponent>();
     ComponentHandle<KineticComponent> kinetic = ent1->get<KineticComponent>();
+    if (!kinetic) return;
     Rectangle objCollisionBox = ent2->get<AABBComponent>()->collisionBox_;
-    Rectangle kineticEntityCollBox;
     float objectBottom = objCollisionBox.y + objCollisionBox.height;
     float objectYCenter = objCollisionBox.y + objCollisionBox.height / 2;
-    if (kinetic) {
-        kineticEntityCollBox = Rectangle{
-                aabb->collisionBox_.x + kinetic->speedX_,
-                aabb->collisionBox_.y + kinetic->speedY_,
-                aabb->collisionBox_.width - TILE_ROUNDNESS / 2,
-                aabb->collisionBox_.height + 1 };
-    } else {
-        kinetic = new KineticComponent();
-        kineticEntityCollBox = Rectangle{
-                aabb->collisionBox_.x,
-                aabb->collisionBox_.y,
-                aabb->collisionBox_.width - TILE_ROUNDNESS / 2,
-                aabb->collisionBox_.height + 1 };
-    }
+    Rectangle kineticEntityCollBox{
+            aabb->collisionBox_.x + kinetic->speedX_,
+            aabb->collisionBox_.y + kinetic->speedY_,
+            aabb->collisionBox_.width - TILE_ROUNDNESS / 2,
+            aabb->collisionBox_.height + 1 };
 
     Rectangle collisionRect = GetCollisionRec(kineticEntityCollBox, objCollisionBox);
 
@@ -99,25 +99,15 @@ void PhysicSystem::checkYCollision(Entity *ent1, Entity *ent2) {
 void PhysicSystem::checkXCollision(Entity *ent1, Entity *ent2) {
     auto aabb = ent1->get<AABBComponent>();
     ComponentHandle<KineticComponent> kinetic = ent1->get<KineticComponent>();
+    if (!kinetic) return;
     Rectangle objCollisionBox = ent2->get<AABBComponent>()->collisionBox_;
     float objectRight = objCollisionBox.x + objCollisionBox.width;
     float objectXCenter = objCollisionBox.x + objCollisionBox.width / 2;
-    Rectangle kineticEntityCollBox;
-
-    if (kinetic) {
-        kineticEntityCollBox = Rectangle{
-                aabb->left() + kinetic->speedX_,
-                aabb->top() + kinetic->speedY_ + 2,
-                aabb->collisionBox_.width,
-                aabb->collisionBox_.height - 4 };
-    } else {
-        kinetic = new KineticComponent();
-        kineticEntityCollBox = Rectangle{
-                aabb->left(),
-                aabb->top() + 2,
-                aabb->collisionBox_.width,
-                aabb->collisionBox_.height - 4 };
-    }
+    Rectangle kineticEntityCollBox{
+            aabb->left() + kinetic->speedX_,
+            aabb->top() + kinetic->speedY_ + 2,
+            aabb->collisionBox_.width,
+            aabb->collisionBox_.height - 4 };
 
     Rectangle collisionRect = GetCollisionRec(kineticEntityCollBox, objCollisionBox);
 
@@ -207,6 +197,7 @@ void PhysicSystem::checkKineticStaticCollisions(World *world) {
 
         for (auto ent : world->each<KineticComponent, AABBComponent, SolidComponent>())
         {
+            if (ent->isPendingDestroy()) continue;
             ComponentHandle<AABBComponent> aabb = ent->get<AABBComponent>();
             std::unordered_set<int> neighbors = getNeighborIds(map, aabb);
 
@@ -216,6 +207,7 @@ void PhysicSystem::checkKineticStaticCollisions(World *world) {
 
                 auto object = world->getById(id);
                 if (!object) continue;
+                if (object->isPendingDestroy()) continue;
                 if (!object->has<AABBComponent, SolidComponent, TileComponent>()) continue;
 
                 checkYCollision(ent, object);
@@ -224,14 +216,16 @@ void PhysicSystem::checkKineticStaticCollisions(World *world) {
             }
         }
     } else {
-        throw std::invalid_argument("There isn't any kineticMapEntity!");
+        throw std::invalid_argument("There isn't any staticMapEntity!");
     }
 
     // Check collision with objects
     for (auto entity : world->each<AABBComponent, PlayerComponent, KineticComponent, SolidComponent>()) {
+        if (entity->isPendingDestroy()) continue;
         for (auto obj : world->each<ObjectComponent, AABBComponent, SolidComponent, TextureComponent>()) {
+            if (obj->isPendingDestroy()) continue;
             checkXCollision(entity, obj);
-
+            if (obj->isPendingDestroy()) continue;
             checkYCollision(entity, obj);
         }
     }
@@ -270,6 +264,7 @@ void PhysicSystem::checkKineticKineticCollisions(World* world) {
         for (auto ent : world->each<KineticComponent, AABBComponent, SolidComponent>())
         {
             if (ent->has<FrozenComponent>()) continue;
+            if (ent->isPendingDestroy()) continue;
             ComponentHandle<AABBComponent> aabb = ent->get<AABBComponent>();
             std::vector<std::unordered_set<int>> neighbors = getNeighborIds(map, aabb);
 
@@ -283,6 +278,7 @@ void PhysicSystem::checkKineticKineticCollisions(World* world) {
 
                         auto object = world->getById(id);
                         if (!object) continue;
+                        if (object->isPendingDestroy()) continue;
                         if (!object->has<AABBComponent, SolidComponent, KineticComponent>()) continue;
 
                         checkYCollision(ent, object);
@@ -311,104 +307,34 @@ void PhysicSystem::applyGravity(World* world) {
 }
 
 std::unordered_set<int> PhysicSystem::getNeighborIds(ComponentHandle<IdsMapComponent> map, ComponentHandle<AABBComponent> aabb) {
-    int height = (int) std::round(aabb->collisionBox_.height / GAME_TILE_SIZE);
-    int width = (int) std::round(aabb->collisionBox_.width / GAME_TILE_SIZE);
-    std::unordered_set<int> neighbors;
-    int x = (int) std::round(aabb->left() / GAME_TILE_SIZE);
-    int y = (int) std::round(aabb->top() / GAME_TILE_SIZE);
+    const int x0 = static_cast<int>(std::floor(aabb->left() / GAME_TILE_SIZE));
+    const int y0 = static_cast<int>(std::floor(aabb->top() / GAME_TILE_SIZE));
+    const int x1 = std::max(x0, static_cast<int>(std::floor((aabb->right() - 1.0f) / GAME_TILE_SIZE)));
+    const int y1 = std::max(y0, static_cast<int>(std::floor((aabb->bottom() - 1.0f) / GAME_TILE_SIZE)));
 
-    //todo change this hardcoded stuff
-    if (height == 1 && width == 1) {
-        neighbors = {
-                map->get(x + 1, y),
-                map->get(x - 1, y),
-                map->get(x, y + 1),
-                map->get(x, y - 1),
-                map->get(x + 1, y + 1),
-                map->get(x + 1, y - 1),
-                map->get(x - 1, y + 1),
-                map->get(x - 1, y - 1)
-        };
-    } else if (height == 2 && width == 1) {
-        neighbors = {
-                map->get(x - 1, y - 1),
-                map->get(x, y - 1),
-                map->get(x + 1, y - 1),
-                map->get(x - 1, y),
-                map->get(x + 1, y),
-                map->get(x - 1, y + 1),
-                map->get(x + 1, y + 1),
-                map->get(x - 1, y + 2),
-                map->get(x, y + 2),
-                map->get(x + 1, y +2)
-        };
-    } else if (height == 2 && width == 2) {
-        neighbors = {
-                map->get(x - 1, y - 1),
-                map->get(x, y - 1),
-                map->get(x + 1, y - 1),
-                map->get(x + 2, y - 1),
-                map->get(x - 1, y),
-                map->get(x + 2, y),
-                map->get(x - 1, y + 1),
-                map->get(x + 2, y + 1),
-                map->get(x - 1, y + 2),
-                map->get(x, y + 2),
-                map->get(x + 1, y + 2),
-                map->get(x + 2, y + 2),
-        };
+    std::unordered_set<int> neighbors;
+    for (int j = y0 - 1; j <= y1 + 1; ++j) {
+        for (int i = x0 - 1; i <= x1 + 1; ++i) {
+            if (i >= x0 && i <= x1 && j >= y0 && j <= y1) continue;
+            neighbors.insert(map->get(i, j));
+        }
     }
 
     return neighbors;
 }
 
 std::vector<std::unordered_set<int>> PhysicSystem::getNeighborIds(ComponentHandle<SpacialHashMapComponent> map, ComponentHandle<AABBComponent> aabb) {
-    int height = (int) std::round(aabb->collisionBox_.height / 32);
-    int width = (int) std::round(aabb->collisionBox_.width / 32);
-    std::vector<std::unordered_set<int>> neighbors;
-    int x = (int) std::round(aabb->left() / 32);
-    int y = (int) std::round(aabb->top() / 32);
+    const int x0 = static_cast<int>(std::floor(aabb->left() / GAME_TILE_SIZE));
+    const int y0 = static_cast<int>(std::floor(aabb->top() / GAME_TILE_SIZE));
+    const int x1 = std::max(x0, static_cast<int>(std::floor((aabb->right() - 1.0f) / GAME_TILE_SIZE)));
+    const int y1 = std::max(y0, static_cast<int>(std::floor((aabb->bottom() - 1.0f) / GAME_TILE_SIZE)));
 
-    //todo change this hardcoded stuff
-    if (height == 1 && width == 1) {
-        neighbors = {
-                map->get(x + 1, y),
-                map->get(x - 1, y),
-                map->get(x, y + 1),
-                map->get(x, y - 1),
-                map->get(x + 1, y + 1),
-                map->get(x + 1, y - 1),
-                map->get(x - 1, y + 1),
-                map->get(x - 1, y - 1)
-        };
-    } else if (height == 2 && width == 1) {
-        neighbors = {
-                map->get(x - 1, y - 1),
-                map->get(x, y - 1),
-                map->get(x + 1, y - 1),
-                map->get(x - 1, y),
-                map->get(x + 1, y),
-                map->get(x - 1, y + 1),
-                map->get(x + 1, y + 1),
-                map->get(x - 1, y + 2),
-                map->get(x, y + 2),
-                map->get(x + 1, y +2)
-        };
-    } else if (height == 2 && width == 2) {
-        neighbors = {
-                map->get(x - 1, y - 1),
-                map->get(x, y - 1),
-                map->get(x + 1, y - 1),
-                map->get(x + 2, y - 1),
-                map->get(x - 1, y),
-                map->get(x + 2, y),
-                map->get(x - 1, y + 1),
-                map->get(x + 2, y + 1),
-                map->get(x - 1, y + 2),
-                map->get(x, y + 2),
-                map->get(x + 1, y + 2),
-                map->get(x + 2, y + 2),
-        };
+    std::vector<std::unordered_set<int>> neighbors;
+    for (int j = y0 - 1; j <= y1 + 1; ++j) {
+        for (int i = x0 - 1; i <= x1 + 1; ++i) {
+            if (i >= x0 && i <= x1 && j >= y0 && j <= y1) continue;
+            neighbors.push_back(map->get(i, j));
+        }
     }
 
     return neighbors;
@@ -433,7 +359,9 @@ void PhysicSystem::checkIfOutsideWorld(World *world) {
 
 void PhysicSystem::checkIfBreakComponent(Entity *ent1, Entity *ent2) {
     World* world = ent1->getWorld();
-    ComponentHandle<IdsMapComponent> objMap = world->findFirst<IdsMapComponent, StaticEntitiesMapComponent>()->get<IdsMapComponent>();
+    auto staticMapEntity = world->findFirst<IdsMapComponent, StaticEntitiesMapComponent>();
+    if (!staticMapEntity) return;
+    ComponentHandle<IdsMapComponent> objMap = staticMapEntity->get<IdsMapComponent>();
 
     if (ent1->has<PlayerComponent>() && ent2->has<BreakableComponent, AABBComponent>()) {
         if (ent1->has<SuperComponent>() || ent1->has<SuperFlameComponent>() || ent1->has<MegaComponent>()) {
@@ -555,9 +483,11 @@ void PhysicSystem::checkCollisionWithSolidObject(Entity *ent1, Entity *ent2) {
 }
 
 bool PhysicSystem::checkCollisionWithObject(Entity *ent1, Entity *ent2) {
+    if (!ent1 || !ent2) return false;
+
     World* world = ent1->getWorld();
-    Entity* player;
-    Entity* object;
+    Entity* player = nullptr;
+    Entity* object = nullptr;
 
     if (ent1->has<PlayerComponent>() && ent2->has<ObjectComponent>()) {
         player = ent1;
@@ -565,33 +495,36 @@ bool PhysicSystem::checkCollisionWithObject(Entity *ent1, Entity *ent2) {
     } else if (ent2->has<PlayerComponent>() && ent1->has<ObjectComponent>()) {
         player = ent2;
         object = ent1;
-    } else {
-        player = NULL;
-        object = NULL;
     }
 
-    if (player && object) {
-        auto objType = object->get<ObjectComponent>()->type;
+    if (!player || !object) return false;
+    if (player->isPendingDestroy() || object->isPendingDestroy()) return true;
 
-        switch (objType) {
-            case Object::FINAL_FLAG_POLE:
-                return false;
-            case Object::COIN:
-            case Object::COIN_10:
-            case Object::COIN_30:
-            case Object::COIN_50:
-                world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, object));
-                world->emit<SoundEvent>(SoundId::COIN);
-                break;
-            default:
-                break;
-        }
-        return true;
+    auto obj = object->get<ObjectComponent>();
+    if (!obj) return false;
+
+    auto objType = obj->type;
+
+    switch (objType) {
+        case Object::FINAL_FLAG_POLE:
+            return false;
+        case Object::COIN:
+        case Object::COIN_10:
+        case Object::COIN_30:
+        case Object::COIN_50:
+            world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, object));
+            world->emit<SoundEvent>(SoundId::COIN);
+            break;
+        default:
+            break;
     }
-    return false;
+    return true;
 }
 
 void PhysicSystem::checkCollisionWithCollectible(Entity *ent1, Entity *ent2) {
+    if (!ent1 || !ent2) return;
+    if (ent1->isPendingDestroy() || ent2->isPendingDestroy()) return;
+
     World* world = ent1->getWorld();
 
     if (ent2->has<CollectibleComponent>() && ent1->has<PlayerComponent>()) {

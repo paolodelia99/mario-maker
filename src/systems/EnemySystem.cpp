@@ -3,6 +3,21 @@
 //
 #include "systems/EnemySystem.h"
 
+#include <utility>
+
+namespace {
+
+void assignEnemyAnimation(Entity* entity, std::vector<TextureId> textures, int duration,
+                          bool flipH = false, bool flipV = false, bool loop = true) {
+    auto animation = entity->assign<AnimationComponent>(
+            std::move(textures), duration, flipH, flipV, loop);
+    if (animation && entity->has<TextureComponent>() && !animation->textures.empty()) {
+        entity->get<TextureComponent>()->textureId_ = animation->textures.front();
+    }
+}
+
+} // namespace
+
 EnemySystem::EnemySystem() {
 
 }
@@ -58,8 +73,9 @@ void EnemySystem::killEnemyWithFireball(Entity *enemy) {
     World* world = enemy->getWorld();
     auto enemyComponent = enemy->get<EnemyComponent>();
     auto aabb = enemy->get<AABBComponent>();
+    Rectangle collisionBox = aabb->collisionBox_;
     Vector2 scorePosition = Vector2{aabb->left() + GAME_TILE_SIZE / 2, aabb->top() - GAME_TILE_SIZE};
-    Enemy::Type type = enemy->get<EnemyComponent>()->type_;
+    Enemy::Type type = enemyComponent->type_;
     float xVelocity = enemy->has<LeftCollisionComponent>() ? 2.0f : -2.0f;
     ComponentHandle<TextureComponent> textureComponent;
     bool wasBig = enemyComponent->isBig;
@@ -80,8 +96,8 @@ void EnemySystem::killEnemyWithFireball(Entity *enemy) {
                      TextureId::G_TURLE_SHELL_STAND_1 : TextureId::R_TURLE_SHELL_STAND_1);
              textureComponent->h = GAME_TILE_SIZE;
              textureComponent->w = GAME_TILE_SIZE;
-             aabb->collisionBox_.width = GAME_TILE_SIZE;
-             aabb->collisionBox_.height = GAME_TILE_SIZE;
+             collisionBox.width = GAME_TILE_SIZE;
+             collisionBox.height = GAME_TILE_SIZE;
             break;
         case Enemy::GREEN_TURTLE_SHELL:
         case Enemy::RED_TURTLE_SHELL:
@@ -101,12 +117,14 @@ void EnemySystem::killEnemyWithFireball(Entity *enemy) {
             break;
     }
 
-    enemy->assign<EnemyComponent>(enemyComponent->type_);
+    if (!textureComponent) return;
+
+    enemy->assign<EnemyComponent>(type);
     enemy->get<EnemyComponent>()->isBig = wasBig;
     enemy->assign<TileComponent>();
     textureComponent->flipV = true;
-    enemy->assign<AABBComponent>(aabb->collisionBox_);
-    enemy->get<TextureComponent>()->setDimensions(aabb->collisionBox_.width, aabb->collisionBox_.height);
+    enemy->assign<AABBComponent>(collisionBox);
+    enemy->get<TextureComponent>()->setDimensions(collisionBox.width, collisionBox.height);
     enemy->assign<GravityComponent>();
     enemy->assign<OverTileComponent>();
     enemy->assign<KineticComponent>(xVelocity, -1.5f, 0.0f, -0.50f);
@@ -120,14 +138,16 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
     Rectangle collisionRec = aabb->collisionBox_;
     Vector2 scorePosition = Vector2{aabb->left()  + GAME_TILE_SIZE / 2, aabb->top() - GAME_TILE_SIZE};
     auto kinetic = enemy->get<KineticComponent>();
-    Enemy::Type type = enemy->get<EnemyComponent>()->type_;
+    Enemy::Type type = enemyComponent->type_;
     bool wasBig = enemyComponent->isBig;
+    float prevSpeedX = kinetic ? kinetic->speedX_ : 0.0f;
+    float prevSpeedY = kinetic ? kinetic->speedY_ : 0.0f;
 
     switch (type) {
         case Enemy::GOOMBA:
         case Enemy::GOOMBRAT:
             enemy->removeAll();
-            enemy->assign<EnemyComponent>(enemyComponent->type_);
+            enemy->assign<EnemyComponent>(type);
             enemy->get<EnemyComponent>()->isBig = wasBig;
             enemy->assign<TileComponent>();
             enemy->assign<TextureComponent>(type == Enemy::GOOMBA ? TextureId::GOOMBA_DEAD : TextureId::GOOMBRAT_DEAD);
@@ -147,7 +167,7 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
             enemy->assign<SolidComponent>();
             enemy->assign<GravityComponent>();
             enemy->assign<TextureComponent>(TextureId::G_TURLE_SHELL_STAND_1);
-            enemy->assign<KineticComponent>(kinetic->speedX_, kinetic->speedY_);
+            enemy->assign<KineticComponent>(prevSpeedX, prevSpeedY);
             enemy->assign<AABBComponent>(Rectangle{
                     collisionRec.x,
                     collisionRec.y + GAME_TILE_SIZE / 2,
@@ -166,7 +186,7 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
                     enemy->assign<TextureComponent>(TextureId::G_TURLE_SHELL_STAND_1);
                 } else {
                     enemy->assign<WalkComponent>(-2.0f);
-                    enemy->assign<AnimationComponent>(std::vector<TextureId>{
+                    assignEnemyAnimation(enemy, std::vector<TextureId>{
                             TextureId::G_TURLE_SHELL_MOVE_1,
                             TextureId::G_TURLE_SHELL_MOVE_2,
                             TextureId::G_TURLE_SHELL_MOVE_3,
@@ -182,7 +202,7 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
                 float prevVelocity = enemy->get<WalkComponent>()->speed;
                 enemy->get<TartossoComponent>()->prevVelocity = prevVelocity;
                 enemy->remove<WalkComponent>();
-                enemy->assign<AnimationComponent>(std::vector<TextureId>{
+                assignEnemyAnimation(enemy, std::vector<TextureId>{
                         TextureId::TARTOSSO_D_1,
                         TextureId::TARTOSSO_D_2,
                         TextureId::TARTOSSO_D_3,
@@ -238,7 +258,7 @@ void EnemySystem::manageTartossos(World *world) {
         switch (tartossoState) {
             case Enemy::DEAD:
                 if (!tartosso->get<TartossoComponent>()->dead()) {
-                    tartosso->assign<AnimationComponent>(std::vector<TextureId>{
+                    assignEnemyAnimation(tartosso, std::vector<TextureId>{
                         TextureId::TARTOSSO_DEAD,
                         TextureId::TARTOSSO_D_3,
                         TextureId::TARTOSSO_D_2,
@@ -251,7 +271,7 @@ void EnemySystem::manageTartossos(World *world) {
                 if (!tartosso->get<TartossoComponent>()->isTransforming()) {
                     tartosso->assign<WalkComponent>(tartosso->get<TartossoComponent>()->prevVelocity);
                     tartosso->get<TextureComponent>()->flipH = tartosso->get<TartossoComponent>()->prevVelocity > 0;
-                    tartosso->assign<AnimationComponent>(std::vector<TextureId>{
+                    assignEnemyAnimation(tartosso, std::vector<TextureId>{
                             TextureId::TARTOSSO_1,
                             TextureId::TARTOSSO_2
                     }, 16);
@@ -286,14 +306,14 @@ Entity *createGoomba(World *world, Rectangle collisionBox, bool isGoomba) {
     if (isGoomba) {
         goomba->assign<EnemyComponent>(Enemy::Type::GOOMBA);
         goomba->assign<TextureComponent>(TextureId::GOOMBA_1);
-        goomba->assign<AnimationComponent>(std::vector<TextureId>{
+        assignEnemyAnimation(goomba, std::vector<TextureId>{
                 TextureId::GOOMBA_1,
                 TextureId::GOOMBA_2
         }, 16);
     } else {
         goomba->assign<EnemyComponent>(Enemy::Type::GOOMBRAT);
         goomba->assign<TextureComponent>(TextureId::GOOMBRAT_1);
-        goomba->assign<AnimationComponent>(std::vector<TextureId>{
+        assignEnemyAnimation(goomba, std::vector<TextureId>{
                 TextureId::GOOMBRAT_1,
                 TextureId::GOOMBRAT_2
         }, 16);
@@ -360,7 +380,7 @@ void EnemySystem::eatMushroom(Entity *entity, Collectible::Type type) {
                 auto animComponent = entity->get<AnimationComponent>();
                 std::vector<TextureId> oldAnimation = animComponent->textures;
                 int oldDuration = animComponent->duration;
-                entity->assign<AnimationComponent>(std::vector<TextureId>{
+                assignEnemyAnimation(entity, std::vector<TextureId>{
                     currentTexture,
                     TextureId::EMPTY,
                     currentTexture,
@@ -382,7 +402,7 @@ void EnemySystem::eatMushroom(Entity *entity, Collectible::Type type) {
                     aabb->setWidth(aabb->getWidth() * 2);
 
                     entity->get<EnemyComponent>()->isBig = true;
-                    entity->assign<AnimationComponent>(oldAnimation, oldDuration);
+                    assignEnemyAnimation(entity, oldAnimation, oldDuration);
                     entity->get<TextureComponent>()->setDimensions(aabb->getWidth(), aabb->getHeight());
                 }, 40);
             }

@@ -3,3 +3,5 @@ cmake-build-debug
 docs/superpowers/plans/
 
 build/
+__pycache__/
+*.py[cod]

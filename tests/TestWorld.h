@@ -8,5 +8,13 @@ struct WorldScope {
     WorldScope() = default;
     WorldScope(const WorldScope&) = delete;
     WorldScope& operator=(const WorldScope&) = delete;
-    ~WorldScope() { world->destroyWorld(); }
+
+    void destroy() {
+        if (world) {
+            world->destroyWorld();
+            world = nullptr;
+        }
+    }
+
+    ~WorldScope() { destroy(); }
 };

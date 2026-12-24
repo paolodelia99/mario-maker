@@ -82,22 +82,34 @@ Notes:
 
 The headless test target `mario_maker_tests` lives in `tests/` and is built
 only when `BUILD_TESTING=ON`. It links `GTest::gtest_main`, Raylib (pure math
-only), and an explicit list of logic systems: `TimerSystem`,
-`AnimationSystem`, `IdsMapSystem`, `ScoreSystem`, `CameraSystem`, and
-`PhysicSystem`.
+only), and an explicit list of sources: `TimerSystem`, `AnimationSystem`,
+`IdsMapSystem`, `ScoreSystem`, `CameraSystem`, `PhysicSystem`, `TileSystem`,
+`EnemySystem`, `FlagSystem`, `GameMap.cpp`, and `Log.cpp`. Test sources are
+`test_ecs_core.cpp`, `test_components.cpp`, `test_spatial_map.cpp`,
+`test_ecs_events.cpp`, `test_timer_animation.cpp`, `test_score.cpp`,
+`test_camera.cpp`, `test_physic.cpp`, `test_game_map.cpp`,
+`test_enemy_kill.cpp`, and `test_tiles.cpp` (`TestWorld.h` provides
+`WorldScope`).
 
 Covered:
 
 - ECS core behavior and event subscription/unsubscription (`ECS.h`,
-  `Events.h`)
+  `Events.h`), including multiple-inheritance `unsubscribeAll` and
+  system-list mutation during `tick`
 - Core components and spatial hash (`Components.h`)
 - `TimerSystem`, `AnimationSystem`, `IdsMapSystem`, `ScoreSystem`,
-  `CameraSystem`, and basic `PhysicSystem` movement/collision
+  `CameraSystem`, and `PhysicSystem` movement/collision/tag edge cases
+- `TileSystem` question-block spawned coins, `EnemySystem` kill/transform
+  rules, and `FlagSystem` null-safety/teardown
+- `GameMap` headless unit tests only: non-copyability, unloaded ctor/dtor and
+  idempotent `unloadTextures`, and missing-key `getTexture` lookup — no map
+  load, so no GPU texture creation (`Log.cpp` is linked for the logging calls
+  in these sources)
 
 Out of scope:
 
-- `PlayerSystem` / `EnemySystem` AI and gameplay rules
-- `GameMap` map/tileset loading
+- `PlayerSystem` AI and gameplay rules
+- `GameMap::loadMap` map/tileset loading (needs GPU textures)
 - Renderers, audio, `Game`, and `Menu`
 
 ## Useful scripts
@@ -160,9 +172,13 @@ Assisted-by: <harness>:<model>
   with interpolation factor `lag / MS_PER_UPDATE`.
 - Systems ignore the tick delta and use per-tick counters; the world is always
   ticked with `0.0f`.
-- Quitting (`WindowShouldClose`) ends the game loop and returns to the menu.
-  Reset/destroy/recreate support exists in `Game`, but restart is currently
-  unreachable (the Enter handler is commented out in `Game::handleInput`).
+- `WindowShouldClose` (window close button) ends the game loop and then the
+  menu loop. `Menu` calls `SetExitKey(KEY_NULL)` so ESC is handled by the game
+  loops: ESC in `Game` returns to the menu (`run = false`), and ESC in the
+  menu exits (`justReturnedFromGame` ignores the frame that returned from
+  `Game`). Reset/destroy/recreate support exists in `Game`, but restart is
+  currently unreachable (the Enter handler is commented out in
+  `Game::handleInput`).
 
 ### ECS model
 
@@ -318,11 +334,10 @@ Assisted-by: <harness>:<model>
   hardcoded P1 key checks, so all players respond to P1 keys.
 - `FlagSystem` enables and disables itself by mutating the world's system vector
   while it is being iterated; avoid similar runtime system-list mutation.
-- Known rough edges (not intentional design): coins spawned from question blocks
-  lack `SolidComponent`/`TileComponent`; `R_BULLET_BILL`/`BLUE_BULLET_BILL`
+- Known rough edges (not intentional design): `R_BULLET_BILL`/`BLUE_BULLET_BILL`
   cannon spawns are incomplete; `DeadComponent` is assigned but never read;
-  `PIPE_TRAVERSAL` references a missing `assets/audio/sounds/smb_pipe.wav`;
-  `Game`'s destructor leaks several renderers and `pMap_`.
+  `PIPE_TRAVERSAL` maps to a missing `assets/audio/sounds/smb_pipe.wav`, which
+  `AudioManager` skips cleanly with a startup warning.
 
 ## Exploration workflow for agents
 

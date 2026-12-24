@@ -16,7 +16,7 @@ void CameraSystem::tick(World *world, float delta) {
 }
 
 CameraSystem::CameraSystem(const int screenW, const int screenH, const int mapW, const int mapH)
-:screenWidth_(screenW), screenHeight_(screenH), mapWidth_(mapW), mapHeight_(mapH)
+:pCamera_(nullptr), screenWidth_(screenW), screenHeight_(screenH), mapWidth_(mapW), mapHeight_(mapH)
 {
 
 }
@@ -40,6 +40,8 @@ CameraSystem::~CameraSystem() {
 }
 
 void CameraSystem::followLeadPlayer(World *world) {
+    if (!pCamera_) return;
+
     Entity* leadPlayer = world->findFirst<PlayerComponent, AABBComponent, LeadCameraComponent>();
 
     if (leadPlayer) {

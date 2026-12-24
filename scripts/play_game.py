@@ -54,6 +54,31 @@ def get_base_dir(base_dir=None):
         base_dir or os.environ.get("MM_BASE_DIR") or DEFAULT_BASE_DIR))
 
 
+def normalize_display_arg(display):
+    """Return a stripped display string, or None when unset or whitespace-only."""
+    if display is None:
+        return None
+    display = display.strip()
+    return display or None
+
+
+def is_live_local_zero_display(display):
+    """Return True when display targets local X display 0 (e.g. :0, localhost:0).
+
+    Remote hostnames other than localhost/unix are not treated as live local :0.
+    """
+    if not display:
+        return False
+    display = display.strip()
+    if ":" not in display:
+        return False
+    host, _, remote = display.rpartition(":")
+    if host.lower() not in ("", "localhost", "unix"):
+        return False
+    number = remote.split(".", 1)[0]
+    return number.isdigit() and int(number) == 0
+
+
 def discover_tools(tool_root=None):
     """Resolve Xvfb/xdotool paths: system PATH first, then --tool-root, then bundled root.
 
@@ -165,19 +190,26 @@ def ensure_xvfb(display=None, base_dir=None, tool_root=None):
     tools, lib_dirs = discover_tools(tool_root)
     base_dir = get_base_dir(base_dir)
     os.makedirs(base_dir, exist_ok=True)
+    display = normalize_display_arg(display)
     explicit = display is not None
 
     if explicit:
-        if display.split(".", 1)[0] == ":0":
-            raise RuntimeError("Refusing to inject into live DISPLAY=:0; use an auto-picked private display")
+        if is_live_local_zero_display(display):
+            raise RuntimeError(
+                f"Refusing to inject into live DISPLAY=:0 (requested display {display!r}); "
+                "use an auto-picked private display")
         if _display_live(display, tools, lib_dirs):
             return display, None  # explicitly reused; caller must NOT kill it
 
+    max_attempts = 1 if explicit else 8
+    last_log_path = None
     with _display_pick_lock():
-        for _ in range(8):
+        for _ in range(max_attempts):
             pick = display if explicit else find_free_display()
-            if pick.split(".", 1)[0] == ":0":
-                raise RuntimeError("Refusing to inject into live DISPLAY=:0; use an auto-picked private display")
+            if is_live_local_zero_display(pick):
+                raise RuntimeError(
+                    f"Refusing to inject into live DISPLAY=:0 (picked display {pick!r}); "
+                    "use an auto-picked private display")
             if explicit:
                 if _display_live(pick, tools, lib_dirs):
                     return pick, None  # became live between checks; caller must NOT kill it
@@ -185,6 +217,7 @@ def ensure_xvfb(display=None, base_dir=None, tool_root=None):
                 continue  # another session claimed this candidate; try the next one
 
             log_path = os.path.join(base_dir, f"xvfb-{pick.lstrip(':')}-{os.getpid()}.log")
+            last_log_path = log_path
             log = open(log_path, "w")
             try:
                 proc = subprocess.Popen(
@@ -197,17 +230,22 @@ def ensure_xvfb(display=None, base_dir=None, tool_root=None):
                     if proc.poll() is not None:
                         if not explicit:
                             break  # lost the race to another Xvfb; retry next display
-                        raise RuntimeError(f"Xvfb exited early; see {log_path}")
+                        raise RuntimeError(
+                            f"Xvfb exited early for {pick}; see {log_path}")
                     if _display_live(pick, tools, lib_dirs):
                         return pick, proc
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait()
                 if explicit:
-                    raise RuntimeError("Xvfb did not become ready in time")
+                    raise RuntimeError(
+                        f"Xvfb did not become ready on {pick} in time; see {log_path}")
             finally:
                 log.close()
-    raise RuntimeError("Could not start a private Xvfb after 8 display candidates")
+    hint = f"; last log: {last_log_path}" if last_log_path else ""
+    count = 1 if explicit else 8
+    noun = "candidate" if explicit else "display candidates"
+    raise RuntimeError(f"Could not start a private Xvfb after {count} {noun}{hint}")
 
 
 class GameSession:

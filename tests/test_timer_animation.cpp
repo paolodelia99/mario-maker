@@ -166,3 +166,30 @@ TEST(AnimationSystemTest, IgnoresEntitiesWithoutTextureComponent) {
 
     EXPECT_FALSE(entity->has<TextureComponent>());
 }
+
+TEST(AnimationSystemTest, DefaultConstructedAnimationHoldsFrameZero) {
+    WorldScope scope;
+    scope.world->registerSystem(new AnimationSystem());
+
+    auto* entity = scope.world->create();
+    entity->assign<AnimationComponent>(
+            std::vector<TextureId>{GOOMBA_1, GOOMBA_2, GOOMBA_DEAD}, 2, false, false, true);
+    entity->assign<TextureComponent>(GOOMBA_1);
+    auto anim = entity->get<AnimationComponent>();
+    auto texture = entity->get<TextureComponent>();
+
+    EXPECT_EQ(anim->counter, 0);
+    EXPECT_EQ(anim->currentTexture, 0);
+
+    scope.world->tick(0.0f);
+    EXPECT_EQ(texture->textureId_, GOOMBA_1);
+    EXPECT_EQ(anim->counter, 1);
+
+    scope.world->tick(0.0f);
+    EXPECT_EQ(texture->textureId_, GOOMBA_1);
+    EXPECT_EQ(anim->counter, 2);
+
+    scope.world->tick(0.0f);
+    EXPECT_EQ(texture->textureId_, GOOMBA_2);
+    EXPECT_EQ(anim->counter, 0);
+}

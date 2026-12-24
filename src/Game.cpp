@@ -2,6 +2,7 @@
 // Created by paolo on 07/01/21.
 //
 
+#include <cmath>
 #include "../include/Game.h"
 #include "../include/Log.h"
 
@@ -45,6 +46,10 @@ void Game::mainLoop() {
         lag += elapsed;
 
         // Handle Inputs
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            run = false;
+            Log::info("Game loop requested return to menu via Escape");
+        }
         handleInput();
 
         //Update
@@ -96,7 +101,8 @@ void Game::mainLoop() {
     }
 
     const double totalElapsed = GetTime() - startTime;
-    const char* reason = WindowShouldClose() ? "window close" : (restart ? "restart" : "run false");
+    const bool windowCloseRequested = WindowShouldClose();
+    const char* reason = windowCloseRequested ? "window close" : (restart ? "restart" : "escape or run=false");
     Log::info("Game loop exit: reason=%s elapsed=%.2fs frames=%llu avgFps=%.1f",
               reason, totalElapsed, frames,
               totalElapsed > 0.0 ? static_cast<double>(frames) / totalElapsed : 0.0);
@@ -113,9 +119,22 @@ void Game::mainLoop() {
 }
 
 Game::~Game() {
-    delete world_;
+    if (world_) {
+        world_->destroyWorld();
+        world_ = nullptr;
+    }
     delete mapRenderer;
+    mapRenderer = nullptr;
     delete textureRenderer;
+    textureRenderer = nullptr;
+    delete enemiesRenderer;
+    enemiesRenderer = nullptr;
+    delete objectRenderer;
+    objectRenderer = nullptr;
+    delete textRenderer_;
+    textRenderer_ = nullptr;
+    delete pMap_;
+    pMap_ = nullptr;
 }
 
 void Game::initWorld() {
@@ -272,8 +291,11 @@ void Game::initIdsMap() {
             unsigned int y = (int)round(aabb->top() / 32);
             idsMapComponent->set(object->getEntityId(), x, y);
         } else {
-            for (int j = (int)(round(aabb->top() / 32)); j < (int)(aabb->bottom() / 32); j++) {
-                for (int i = (int)(round(aabb->left() / 32)); i < (int)(aabb->right() / 32); i++) {
+            const int startX = static_cast<int>(std::floor(aabb->left() / GAME_TILE_SIZE));
+            const int startY = static_cast<int>(std::floor(aabb->top() / GAME_TILE_SIZE));
+            for (int j = startY; j * GAME_TILE_SIZE < aabb->bottom(); j++) {
+                for (int i = startX; i * GAME_TILE_SIZE < aabb->right(); i++) {
+                    if (i < 0 || j < 0) continue;
                     idsMapComponent->set(object->getEntityId(), i, j);
                 }
             }

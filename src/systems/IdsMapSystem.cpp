@@ -2,6 +2,7 @@
 // Created by paolo on 04/02/21.
 //
 
+#include <cmath>
 #include "systems/IdsMapSystem.h"
 
 IdsMapSystem::IdsMapSystem() {}
@@ -38,9 +39,12 @@ void IdsMapSystem::tick(World *world, ECS::DefaultTickData data) {
                 unsigned int y = (int)round(aabb->top() / 32);
                 kineticMap->set(x, y, entity->getEntityId());
             } else {
-                for (int j = (int)(floor(aabb->top() / 32)); j < (int)(aabb->bottom() / 32); j++) {
-                    for (int i = (int)(floor(aabb->left() / 32)); i < (int)(aabb->right() / 32); i++) {
-                        kineticMap->set(i, j, entity->getEntityId());
+                const int startX = static_cast<int>(std::floor(aabb->left() / GAME_TILE_SIZE));
+                const int startY = static_cast<int>(std::floor(aabb->top() / GAME_TILE_SIZE));
+                for (int j = startY; j * GAME_TILE_SIZE < aabb->bottom(); ++j) {
+                    for (int i = startX; i * GAME_TILE_SIZE < aabb->right(); ++i) {
+                        if (i < 0 || j < 0) continue;
+                        kineticMap->set(static_cast<unsigned int>(i), static_cast<unsigned int>(j), entity->getEntityId());
                     }
                 }
             }

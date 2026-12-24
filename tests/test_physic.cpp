@@ -5,11 +5,22 @@
 #include "ECS.h"
 #include "TestWorld.h"
 #include "Components.h"
+#include "Events.h"
 #include "Constants.h"
 #include "renderers/TextureId.h"
 #include "systems/PhysicSystem.h"
+#include "systems/ScoreSystem.h"
 
 namespace {
+
+struct CoinSoundRecorder : ECS::EventSubscriber<SoundEvent> {
+    int coinCount = 0;
+
+    void receive(ECS::World* world, const SoundEvent& event) override {
+        (void) world;
+        if (event.soundId == SoundId::COIN) ++coinCount;
+    }
+};
 
 struct MapsSetup {
     ECS::Entity* staticMapEntity;
@@ -40,6 +51,15 @@ ECS::Entity* addBody(ECS::World* world, Rectangle box, float speedX, float speed
     body->assign<AABBComponent>(box);
     body->assign<KineticComponent>(speedX, speedY);
     return body;
+}
+
+ECS::Entity* addWall(ECS::World* world, MapsSetup& maps, Rectangle box, int cellX, int cellY) {
+    ECS::Entity* wall = world->create();
+    wall->assign<AABBComponent>(box);
+    wall->assign<SolidComponent>();
+    wall->assign<TileComponent>();
+    maps.staticIds->set(wall->getEntityId(), cellX, cellY);
+    return wall;
 }
 
 } // namespace
@@ -147,56 +167,108 @@ TEST(PhysicSystemTest, ApplyForcesMovesBeforeUpdatingSpeedAndClamps) {
 TEST(PhysicSystemTest, WalkSpeedAndCollisionTagsDriveVelocityAndFlip) {
     {
         WorldScope scope;
-        setupMaps(scope.world, 20, 20);
+        MapsSetup maps = setupMaps(scope.world, 20, 20);
         ECS::Entity* body = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
         body->assign<WalkComponent>(0.6f);
-        body->assign<LeftCollisionComponent>();
+        body->assign<SolidComponent>();
+        addWall(scope.world, maps, Rectangle{33.0f, 64.0f, 32.0f, 32.0f}, 1, 2);
         registerPhysic(scope.world);
 
         scope.world->tick(0.0f);
+        EXPECT_TRUE(body->has<LeftCollisionComponent>());
         EXPECT_FLOAT_EQ(body->get<WalkComponent>()->speed, 0.6f);
-        EXPECT_NEAR(body->get<AABBComponent>()->left(), 64.6f, 1e-4f);
+        EXPECT_NEAR(body->get<AABBComponent>()->left(), 65.1f, 1e-4f);
     }
     {
         WorldScope scope;
-        setupMaps(scope.world, 20, 20);
+        MapsSetup maps = setupMaps(scope.world, 20, 20);
         ECS::Entity* body = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
         body->assign<WalkComponent>(-0.6f);
-        body->assign<LeftCollisionComponent>();
+        body->assign<SolidComponent>();
+        addWall(scope.world, maps, Rectangle{33.0f, 64.0f, 32.0f, 32.0f}, 1, 2);
         registerPhysic(scope.world);
 
         scope.world->tick(0.0f);
+        EXPECT_TRUE(body->has<LeftCollisionComponent>());
         EXPECT_FLOAT_EQ(body->get<WalkComponent>()->speed, 0.6f);
-        EXPECT_NEAR(body->get<AABBComponent>()->left(), 64.6f, 1e-4f);
+        EXPECT_NEAR(body->get<AABBComponent>()->left(), 65.1f, 1e-4f);
     }
     {
         WorldScope scope;
-        setupMaps(scope.world, 20, 20);
+        MapsSetup maps = setupMaps(scope.world, 20, 20);
         ECS::Entity* enemy = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
         enemy->assign<WalkComponent>(0.6f);
+        enemy->assign<SolidComponent>();
         enemy->assign<EnemyComponent>(Enemy::GOOMBA);
         enemy->assign<TextureComponent>(GOOMBA_1);
-        enemy->assign<LeftCollisionComponent>();
+        addWall(scope.world, maps, Rectangle{33.0f, 64.0f, 32.0f, 32.0f}, 1, 2);
         registerPhysic(scope.world);
 
         scope.world->tick(0.0f);
+        EXPECT_TRUE(enemy->has<LeftCollisionComponent>());
         EXPECT_FLOAT_EQ(enemy->get<WalkComponent>()->speed, 0.6f);
         EXPECT_TRUE(enemy->get<TextureComponent>()->flipH);
     }
     {
         WorldScope scope;
-        setupMaps(scope.world, 20, 20);
+        MapsSetup maps = setupMaps(scope.world, 20, 20);
         ECS::Entity* enemy = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
         enemy->assign<WalkComponent>(0.6f);
+        enemy->assign<SolidComponent>();
         enemy->assign<EnemyComponent>(Enemy::GOOMBA);
         enemy->assign<TextureComponent>(GOOMBA_1);
-        enemy->assign<RightCollisionComponent>();
+        addWall(scope.world, maps, Rectangle{95.0f, 64.0f, 32.0f, 32.0f}, 3, 2);
         registerPhysic(scope.world);
 
         scope.world->tick(0.0f);
+        EXPECT_TRUE(enemy->has<RightCollisionComponent>());
         EXPECT_FLOAT_EQ(enemy->get<WalkComponent>()->speed, -0.6f);
         EXPECT_FALSE(enemy->get<TextureComponent>()->flipH);
     }
+}
+
+TEST(PhysicSystemTest, TwoByOneFlatBodyLandsOnFloor) {
+    WorldScope scope;
+    MapsSetup maps = setupMaps(scope.world, 20, 20);
+
+    ECS::Entity* leftTile = addWall(scope.world, maps, Rectangle{64.0f, 96.0f, 32.0f, 32.0f}, 2, 3);
+    ECS::Entity* rightTile = addWall(scope.world, maps, Rectangle{96.0f, 96.0f, 32.0f, 32.0f}, 3, 3);
+
+    ECS::Entity* body = addBody(scope.world, Rectangle{64.0f, 64.0f, 64.0f, 32.0f}, 0.0f, 1.5f);
+    body->assign<SolidComponent>();
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+    EXPECT_NEAR(body->get<AABBComponent>()->bottom(), 96.0f, 1e-4f);
+    EXPECT_TRUE(body->has<BottomCollisionComponent>());
+    EXPECT_TRUE(leftTile->has<TopCollisionComponent>());
+    EXPECT_TRUE(rightTile->has<TopCollisionComponent>());
+}
+
+TEST(PhysicSystemTest, StaleWalkTagsClearedWhenWallRemoved) {
+    WorldScope scope;
+    MapsSetup maps = setupMaps(scope.world, 20, 20);
+
+    ECS::Entity* wall = addWall(scope.world, maps, Rectangle{33.0f, 64.0f, 32.0f, 32.0f}, 1, 2);
+    ECS::Entity* body = addBody(scope.world, Rectangle{64.0f, 64.0f, 32.0f, 32.0f}, 0.0f, 0.0f);
+    body->assign<WalkComponent>(-0.6f);
+    body->assign<SolidComponent>();
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+    EXPECT_TRUE(body->has<LeftCollisionComponent>());
+    EXPECT_FLOAT_EQ(body->get<WalkComponent>()->speed, 0.6f);
+    EXPECT_NEAR(body->get<AABBComponent>()->left(), 65.1f, 1e-4f);
+
+    scope.world->destroy(wall);
+    scope.world->cleanup();
+    maps.staticIds->set(-1, 1, 2);
+    body->get<WalkComponent>()->speed = -0.6f;
+
+    scope.world->tick(0.0f);
+    EXPECT_FALSE(body->has<LeftCollisionComponent>());
+    EXPECT_FLOAT_EQ(body->get<WalkComponent>()->speed, -0.6f);
+    EXPECT_NEAR(body->get<AABBComponent>()->left(), 64.5f, 1e-4f);
 }
 
 TEST(PhysicSystemTest, FloorLandingSetsBottomCollisionAndKeepsBodyStable) {
@@ -238,4 +310,39 @@ TEST(PhysicSystemTest, OutsideMapBodiesAreDestroyed) {
     EXPECT_TRUE(body->isPendingDestroy());
     scope.world->cleanup();
     EXPECT_EQ(scope.world->getById(bodyId), nullptr);
+}
+
+TEST(PhysicSystemTest, PartialOverlapCoinPickupCountsOnce) {
+    CoinSoundRecorder sounds;
+    WorldScope scope;
+    setupMaps(scope.world, 20, 20);
+
+    ECS::Entity* coinText = scope.world->create();
+    coinText->assign<TextComponent>(Text::Type::COIN_COUNTER, Vector2{0.0f, 0.0f}, 0);
+    ECS::Entity* scoreText = scope.world->create();
+    scoreText->assign<TextComponent>(Text::Type::SCORE_COUNTER, Vector2{10.0f, 0.0f}, 0);
+
+    scope.world->subscribe<SoundEvent>(&sounds);
+    scope.world->registerSystem(new ScoreSystem());
+
+    ECS::Entity* player = scope.world->create();
+    player->assign<PlayerComponent>();
+    player->assign<AABBComponent>(Rectangle{64.0f, 64.0f, 32.0f, 32.0f});
+    player->assign<KineticComponent>(0.0f, 0.0f);
+    player->assign<SolidComponent>();
+
+    ECS::Entity* coin = scope.world->create();
+    coin->assign<ObjectComponent>(Object::COIN);
+    coin->assign<AABBComponent>(Rectangle{76.0f, 76.0f, 32.0f, 32.0f});
+    coin->assign<SolidComponent>();
+    coin->assign<TextureComponent>(COIN_1);
+
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+
+    EXPECT_EQ(static_cast<int>(coinText->get<TextComponent>()->getValue()), 1);
+    EXPECT_EQ(static_cast<int>(scoreText->get<TextComponent>()->getValue()), 100);
+    EXPECT_TRUE(coin->isPendingDestroy());
+    EXPECT_EQ(sounds.coinCount, 1);
 }

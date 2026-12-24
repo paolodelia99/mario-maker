@@ -4,7 +4,8 @@
 #include <Components.h>
 #include "ScoreSystem.h"
 
-ScoreSystem::ScoreSystem() {
+ScoreSystem::ScoreSystem()
+        : textCoinCounter_(nullptr), textScoreCounter_(nullptr) {
 
 }
 
@@ -13,8 +14,12 @@ ScoreSystem::~ScoreSystem() {
 }
 
 void ScoreSystem::receive(World *world, const CollisionWithCoinEvent &event) {
+    if (!textCoinCounter_ || !textScoreCounter_ || !event.coin || event.coin->isPendingDestroy()) return;
 
-    switch (event.coin->get<ObjectComponent>()->type) {
+    auto obj = event.coin->get<ObjectComponent>();
+    if (!obj) return;
+
+    switch (obj->type) {
         case Object::COIN_10:
             textCoinCounter_->get<TextComponent>()->incrementValueBy(10);
             textScoreCounter_->get<TextComponent>()->incrementValueBy(100);
@@ -68,6 +73,8 @@ void ScoreSystem::tick(World *world, ECS::DefaultTickData data) {
 }
 
 void ScoreSystem::receive(World *world, const AddScoreEvent &event) {
+    if (!textScoreCounter_) return;
+
     textScoreCounter_->get<TextComponent>()->incrementValueBy(event.scoreToAdd);
 
     if (!event.oneUpEvent) world->create()->assign<GameTextComponent>(event.position, std::to_string(event.scoreToAdd));
