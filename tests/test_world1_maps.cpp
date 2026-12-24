@@ -309,6 +309,134 @@ const std::vector<std::string>& world12RequiredPortalIds() {
     return ids;
 }
 
+struct ExpectedPipe {
+    float x;
+    float y;
+    float width;
+    float height;
+    bool piranha;
+};
+
+ExpectedPipe pipeSpec(float xTile, float yTile, float widthTiles, float heightTiles,
+                      bool piranha) {
+    const float tile = static_cast<float>(GAME_TILE_SIZE);
+    return ExpectedPipe{xTile * tile, yTile * tile, widthTiles * tile, heightTiles * tile,
+                        piranha};
+}
+
+const std::map<std::string, std::vector<ExpectedPipe>>& expectedPipesByMap() {
+    static const std::map<std::string, std::vector<ExpectedPipe>> pipes{
+            {"world_1_1.tmx", {
+                pipeSpec(28, 11, 2, 2, true),
+                pipeSpec(38, 10, 2, 3, true),
+                pipeSpec(46, 9, 2, 4, true),
+                pipeSpec(57, 9, 2, 4, false),
+                pipeSpec(163, 11, 2, 2, false),
+                pipeSpec(179, 11, 2, 2, true),
+                pipeSpec(61, 26, 3, 2, false),
+            }},
+            {"world_1_2.tmx", {
+                pipeSpec(10, 11, 2, 2, false),
+                pipeSpec(12, 9, 2, 4, false),
+                pipeSpec(103, 25, 2, 3, false),
+                pipeSpec(109, 24, 2, 4, false),
+                pipeSpec(115, 26, 2, 2, false),
+                pipeSpec(109, 41, 3, 2, false),
+                pipeSpec(166, 23, 2, 2, false),
+                pipeSpec(168, 17, 2, 8, false),
+                pipeSpec(160, 11, 2, 2, false),
+                pipeSpec(178, 25, 2, 3, false),
+                pipeSpec(182, 25, 2, 3, false),
+                pipeSpec(186, 25, 2, 3, false),
+            }},
+            {"world_1_3.tmx", {}},
+    };
+    return pipes;
+}
+
+void expectPipesAndPiranhas(ECS::World* world,
+                            const std::vector<ExpectedPipe>& expectedPipes) {
+    std::vector<Rectangle> pipeBoxes;
+    for (ECS::Entity* ent : world->each<PipeComponent, AABBComponent>()) {
+        EXPECT_TRUE(ent->has<SolidComponent>()) << "pipe missing SolidComponent";
+        EXPECT_TRUE(ent->has<TileComponent>()) << "pipe missing TileComponent";
+        pipeBoxes.push_back(ent->get<AABBComponent>()->collisionBox_);
+    }
+    ASSERT_EQ(pipeBoxes.size(), expectedPipes.size());
+
+    std::vector<bool> matched(expectedPipes.size(), false);
+    for (const Rectangle& box : pipeBoxes) {
+        bool found = false;
+        for (size_t i = 0; i < expectedPipes.size(); ++i) {
+            const ExpectedPipe& expected = expectedPipes[i];
+            if (!matched[i] &&
+                box.x == expected.x && box.y == expected.y &&
+                box.width == expected.width && box.height == expected.height) {
+                matched[i] = true;
+                found = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(found) << "unexpected pipe AABB at (" << box.x << ", " << box.y
+                           << ", " << box.width << ", " << box.height << ")";
+    }
+    for (size_t i = 0; i < expectedPipes.size(); ++i) {
+        EXPECT_TRUE(matched[i]) << "missing expected pipe AABB at ("
+                                << expectedPipes[i].x << ", " << expectedPipes[i].y
+                                << ", " << expectedPipes[i].width << ", "
+                                << expectedPipes[i].height << ")";
+    }
+
+    std::vector<ECS::Entity*> piranhas;
+    for (ECS::Entity* ent : world->each<EnemyComponent>()) {
+        if (ent->get<EnemyComponent>()->type_ != Enemy::PIRANHA_PLANT) {
+            continue;
+        }
+        ASSERT_TRUE(ent->has<AABBComponent>()) << "piranha plant missing AABB";
+        piranhas.push_back(ent);
+    }
+
+    const float piranhaWidth = static_cast<float>(GAME_TILE_SIZE);
+    const float piranhaHeight = piranhaWidth * 1.5f;
+    const auto isUnderPipe = [piranhaWidth, piranhaHeight](
+            const Rectangle& piranhaBox, const ExpectedPipe& pipe) {
+        return piranhaBox.width == piranhaWidth &&
+               piranhaBox.height == piranhaHeight &&
+               piranhaBox.x + piranhaWidth / 2.0f == pipe.x + pipe.width / 2.0f &&
+               piranhaBox.y == pipe.y + piranhaHeight;
+    };
+
+    int expectedPiranhas = 0;
+    for (const ExpectedPipe& pipe : expectedPipes) {
+        if (!pipe.piranha) {
+            continue;
+        }
+        ++expectedPiranhas;
+        int attached = 0;
+        for (ECS::Entity* ent : piranhas) {
+            if (isUnderPipe(ent->get<AABBComponent>()->collisionBox_, pipe)) {
+                ++attached;
+            }
+        }
+        EXPECT_EQ(attached, 1) << "expected one piranha plant under pipe at ("
+                               << pipe.x << ", " << pipe.y << ")";
+    }
+    EXPECT_EQ(static_cast<int>(piranhas.size()), expectedPiranhas);
+
+    for (ECS::Entity* ent : piranhas) {
+        const Rectangle box = ent->get<AABBComponent>()->collisionBox_;
+        bool attached = false;
+        for (const ExpectedPipe& pipe : expectedPipes) {
+            if (pipe.piranha && isUnderPipe(box, pipe)) {
+                attached = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(attached) << "piranha plant AABB at (" << box.x << ", " << box.y
+                              << ") is not centered under an expected piranha pipe";
+    }
+}
+
 void expectPortalGraphResolves(LoadedTmx& tmx,
                                const std::map<std::string, ECS::Entity*>& portalsById,
                                bool loadTargetMaps) {
@@ -472,6 +600,7 @@ TEST_F(World1Maps, BlockCoinEnemyAndPiranhaCountsMatchSpec) {
         if (e.totalEnemies >= 0) {
             EXPECT_EQ(enemies.total(), e.totalEnemies);
         }
+        expectPipesAndPiranhas(tmx.world, expectedPipesByMap().at(e.file));
         expectWalkingEnemiesSupported(tmx.world, staticSolidBoxes(tmx.world));
     }
 }
@@ -535,6 +664,7 @@ TEST_F(World1Maps, StandaloneWorld12MapLoadsAndValidates) {
     EXPECT_EQ(enemies.other, 0);
     EXPECT_EQ(enemies.walking(), 15);
     EXPECT_EQ(enemies.piranha, 0);
+    expectPipesAndPiranhas(tmx.world, expectedPipesByMap().at("world_1_2.tmx"));
     expectWalkingEnemiesSupported(tmx.world, staticSolidBoxes(tmx.world));
 
     expectPoleAndCastles(tmx.world, 2);
@@ -559,6 +689,7 @@ TEST_F(World1Maps, StandaloneWorld13MapLoadsAndValidates) {
     EXPECT_EQ(enemies.other, 0);
     EXPECT_GE(enemies.walking(), 11);
     EXPECT_EQ(enemies.piranha, 0);
+    expectPipesAndPiranhas(tmx.world, expectedPipesByMap().at("world_1_3.tmx"));
     expectWalkingEnemiesSupported(tmx.world, staticSolidBoxes(tmx.world));
 
     expectPoleAndCastles(tmx.world, 2);
