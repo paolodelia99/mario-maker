@@ -183,6 +183,7 @@ The additional props that the map itself must have are:
 - **spawn_mario_x**: the x coordinate (an **int**) of the position on the map where to spawn the first player (who is Mario) 
 - **spawn_mario_y**: the y coordinate (an **int**) of the position on the map where to spawn the first player 
 - **next_map** (optional, string): map to load after completing the flagpole/castle sequence. Relative paths resolve against the directory of the current map (same rules as `target_map`). When omitted or empty, completing the level returns to the main menu (as in `world_1_3.tmx`)
+- **camera_regions** (optional, string): semicolon-separated playable rectangles in tile coordinates, `"xTile,yTile,wTiles,hTiles;..."` (e.g. `0,0,211,15;48,15,16,15`). The camera selects the first region containing the player's center and clamps the viewport to that region instead of the full map, so composite maps do not reveal adjacent rooms or void; narrow regions align to the map edge or center on the room. Maps without this property keep the full-map clamp
 
 For those who don't know the (0, 0) position is the square at the top left, and the x increases by going on the right 
 while y increases by going down.
@@ -198,7 +199,7 @@ The three World 1 maps, the extras sprite atlas (castle and lifts) and the pipe 
 
 # Tests
 
-The project has a headless GoogleTest suite plus CTest checks for the generated World 1 maps and sprites. Tests never open a window, audio device, or GPU texture. From the repository root:
+The project has a headless GoogleTest suite plus CTest checks for the generated World 1 maps, sprites, and pipe sound. Tests never open a window, audio device, or GPU texture. The `world1_tmx_converter_check`, `world1_sprites_check`, and `world1_pipe_sound_check` CTest checks are registered when Python 3 is found; the converter and sprite checks also require ImageMagick (`magick`, falling back to `convert`). From the repository root:
 
     cmake -S . -B build
     cmake --build build -j

@@ -119,11 +119,19 @@ Covered:
   requests, flame-block spawn rule), `TileSystem` bounce/break rules
 - `LevelTransitionController` fade state machine
 - Headless `GameMap` parsing: `resolveMapPath`, non-solid portals and
-  `target_map` resolution, `CASTLE`/`MOVING_PLATFORM` props, headless flag,
-  repeated load/unload in one process
+  `target_map` resolution, `camera_regions` parsing into game pixels,
+  `CASTLE`/`MOVING_PLATFORM` props, headless flag, repeated load/unload in one
+  process
 - World 1 map integration over the real `world_1_1/1_2/1_3.tmx` files
-  (dimensions, spawns, `next_map`, flagpoles/castles, block/coin/enemy
-  counts, portal graph, arrival rects, piranha flags, 1-2/1-3 standalone load)
+  (dimensions, spawns, `next_map`, `cameraRegions` rects and spawn/portal/
+  flagpole coverage, flagpoles/castles, block/coin/enemy counts, portal graph,
+  arrival rects, piranha flags, 1-2 sky padding, 1-2/1-3 standalone load)
+- `CameraSystem` per-region clamping (`clampCameraTarget`: band follow/snap,
+  narrow interior centering, narrow left/right edge alignment, legacy fallback)
+
+CTest also registers `world1_tmx_converter_check`, `world1_sprites_check`, and
+`world1_pipe_sound_check` when Python 3 is found; the converter and sprite
+checks require ImageMagick (`magick`, falling back to `convert`).
 
 Out of scope:
 
@@ -131,8 +139,7 @@ Out of scope:
 - GPU texture loading (`GameMap::loadMap(world, true)`), `LoadRenderTexture`,
   `MapRenderer`/other renderers, audio, and the `Game`/`Menu` window loop
 - The World 1 converter validates map data, but rendering/playability is
-  verified in Xvfb (`scripts/play_game.py`); `generate_pipe_sound.py --check`
-  is run manually (not registered as a CTest test)
+  verified in Xvfb (`scripts/play_game.py`)
 
 ## Useful scripts
 
@@ -369,6 +376,14 @@ Assisted-by: <harness>:<model>
   (tile coordinates multiplied by 32). Optional map property `next_map` is
   stored as an absolute normalized path on a singleton
   `MapPropertiesComponent` (empty/absent -> menu after level completion).
+  Optional map property `camera_regions` (`"xTile,yTile,wTiles,hTiles;..."`)
+  is parsed into game-pixel rectangles on `MapPropertiesComponent::cameraRegions`
+  (default empty). `CameraSystem` (snap and normal follow) and
+  `Game::initWorld` pre-centering share `clampCameraTarget`
+  (`include/systems/CameraSystem.h`): it picks the first region containing the
+  player's AABB center and clamps each axis to that region (narrow regions align
+  to map start/end or center on the region); maps without regions keep the
+  legacy full-map clamp. See `README.md` for the property table.
 - Coordinates are world pixels, origin top-left, y grows downward. Non-portal
   object AABBs take TMX coordinates multiplied by 2 and rounded to
   `GAME_TILE_SIZE` (32 px); source tiles are `TILE_SIZE` (16 px). `portals`
@@ -523,10 +538,10 @@ Assisted-by: <harness>:<model>
   (single-player assumption).
 - `FlagSystem` is registered enabled and tracks `active_` internally; it must
   not call `enableSystem`/`disableSystem` (or otherwise mutate the world's
-  system vector) during a tick. Its receive handler zeroes the winner's
-  kinetic velocity/acceleration before removing gravity so a player touching
-  the pole while jumping cannot fly off during the lowering phase; the
-  sequence advances once the flag (or the winner when no flag exists) reaches
+  system vector) during a tick. Its receive handler removes the winner's
+  `GravityComponent` then zeroes `KineticComponent` velocity/acceleration so a
+  player touching the pole while jumping cannot fly off during the lowering
+  phase; the sequence advances once the flag (or the winner when no flag exists) reaches
   the pole bottom, even if a pole base block prevents the winner from reaching
   that exact bottom.
 - Don't mutate the world's system list at runtime in any system tick; that was
