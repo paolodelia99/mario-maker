@@ -46,6 +46,10 @@ void Game::mainLoop() {
         lag += elapsed;
 
         // Handle Inputs
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            run = false;
+            Log::info("Game loop requested return to menu via Escape");
+        }
         handleInput();
 
         //Update
@@ -97,7 +101,8 @@ void Game::mainLoop() {
     }
 
     const double totalElapsed = GetTime() - startTime;
-    const char* reason = WindowShouldClose() ? "window close" : (restart ? "restart" : "run false");
+    const bool windowCloseRequested = WindowShouldClose();
+    const char* reason = windowCloseRequested ? "window close" : (restart ? "restart" : "escape or run=false");
     Log::info("Game loop exit: reason=%s elapsed=%.2fs frames=%llu avgFps=%.1f",
               reason, totalElapsed, frames,
               totalElapsed > 0.0 ? static_cast<double>(frames) / totalElapsed : 0.0);

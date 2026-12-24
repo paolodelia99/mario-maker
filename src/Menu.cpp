@@ -9,6 +9,7 @@ Menu::Menu(const char* mapFilepath, int width, int height)
 : mapFilepath_(mapFilepath), width(width), height(height)
 {
     InitWindow(width, height, "Mario Maker");
+    SetExitKey(KEY_NULL);
 
     InitAudioDevice();
 
@@ -39,14 +40,23 @@ void Menu::menuLoop() const {
     UnloadImage(coin);   // Once image has been converted to texture and uploaded to VRAM, it can be unloaded from RAM
     SetTargetFPS(60);
 
-    while (!WindowShouldClose())
+    bool running = true;
+    bool justReturnedFromGame = false;
+    while (running && !WindowShouldClose())
     {
+        if (!justReturnedFromGame && IsKeyPressed(KEY_ESCAPE)) {
+            running = false;
+            break;
+        }
+        justReturnedFromGame = false;
+
         if (IsKeyReleased(KEY_UP)) c = c - 1 >= 0 ? (c - 1) % 3 : 2;
         if (IsKeyReleased(KEY_DOWN)) c = (c + 1) % 3;
         if (IsKeyReleased(KEY_ENTER)) {
             switch (c) {
                 case 0:
                     startGame();
+                    justReturnedFromGame = true;
                     break;
                 case 1:
                     break;
