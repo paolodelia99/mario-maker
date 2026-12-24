@@ -22,21 +22,30 @@ public:
 
     void renderBackground(ECS::World *world);
 
+    // Bakes background + static graphics into point-filtered 32x32-tile render
+    // texture chunks. Call after Game::initIdsMap(); dynamic tiles keep drawing
+    // via renderOtherEntities(). Safe to call again (unloads old chunks first);
+    // throws std::runtime_error on missing ids map or invalid render textures.
     void buildStaticCaches(ECS::World* world);
 
 private:
+    // One render target covering a CHUNK_TILES x CHUNK_TILES block of tiles.
     struct Chunk {
         RenderTexture2D target{};
         int tileX = 0;
         int tileY = 0;
     };
 
+    // Chunk size in tiles (32 * 32 px = 1024 px); edge chunks may be smaller.
     static constexpr int CHUNK_TILES = 32;
 
+    // Unloads valid render textures and empties the chunk list.
     void unloadChunks(std::vector<Chunk>& chunks);
 
+    // Blits chunks at their world positions (negative source height = flip).
     void drawChunks(const std::vector<Chunk>& chunks);
 
+    // Runs drawTile(i, j, dstX, dstY) for each tile inside each chunk target.
     template <typename DrawTile>
     void bakeChunks(const std::vector<Chunk>& chunks, DrawTile drawTile) {
         for (const Chunk& chunk : chunks) {

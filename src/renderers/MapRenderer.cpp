@@ -77,20 +77,26 @@ void MapRenderer::drawChunks(const std::vector<Chunk>& chunks) {
 }
 
 void MapRenderer::buildStaticCaches(ECS::World* world) {
+    // 1. Drop any previous cache so rebuilds never leak GPU targets.
     unloadChunks(backgroundChunks_);
     unloadChunks(graphicsChunks_);
 
+    // 2. The static-graphics pass needs the ids map from Game::initIdsMap().
     auto idsMapComponent = world->findFirst<IdsMapComponent>();
     if (!idsMapComponent) {
         Log::error("Static cache build failed: IdsMapComponent not found");
         throw std::runtime_error("MapRenderer: IdsMapComponent not found");
     }
 
+    // 3. Chunk grid: 32x32 tiles per chunk, rounded up; edge chunks clip to
+    //    the map's pixel size so they carry no unused padding.
     const int chunkCountX = (int) std::ceil((float) map_.getWidth() / CHUNK_TILES);
     const int chunkCountY = (int) std::ceil((float) map_.getHeight() / CHUNK_TILES);
     const int mapPxWidth = map_.getPixelWidth();
     const int mapPxHeight = map_.getPixelHeight();
 
+    // Allocate both layer targets together; on any invalid target, unload the
+    // partial set before throwing so no render texture is leaked.
     for (int cy = 0; cy < chunkCountY; ++cy) {
         for (int cx = 0; cx < chunkCountX; ++cx) {
             const int tileX = cx * CHUNK_TILES;
@@ -98,6 +104,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
             const int pixelWidth = std::min(CHUNK_TILES * GAME_TILE_SIZE, mapPxWidth - tileX * GAME_TILE_SIZE);
             const int pixelHeight = std::min(CHUNK_TILES * GAME_TILE_SIZE, mapPxHeight - tileY * GAME_TILE_SIZE);
 
+            // Background chunk target.
             Chunk bg{};
             bg.tileX = tileX;
             bg.tileY = tileY;
@@ -112,6 +119,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
             SetTextureFilter(bg.target.texture, TEXTURE_FILTER_POINT);
             backgroundChunks_.push_back(bg);
 
+            // Static graphics chunk target.
             Chunk gfx{};
             gfx.tileX = tileX;
             gfx.tileY = tileY;
@@ -137,6 +145,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
     int skippedDynamic = 0;
     int skippedInvalid = 0;
 
+    // 4. Background: every non-zero tile is static; draw once per chunk.
     bakeChunks(backgroundChunks_, [&](int i, int j, int dstX, int dstY) {
         unsigned int id = backgroundLayer[i][j];
         if (id == 0) return;
@@ -145,10 +154,13 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
         ++bakedBackground;
     });
 
+    // 5. Static graphics: preserve the original predicate; skip empty cells,
+    //    missing/invalid entities, and dynamic tiles (TextureComponent).
     bakeChunks(graphicsChunks_, [&](int i, int j, int dstX, int dstY) {
         unsigned int id = graphicsLayer[i][j];
         if (id == 0) return;
 
+        // Missing/invalid entity -> previously skipped (stays invisible).
         int entId = idsMap->get(i, j);
         if (entId < 0) {
             ++skippedInvalid;
@@ -164,6 +176,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
             ++skippedInvalid;
             return;
         }
+        // Dynamic tile -> rendered every frame by renderOtherEntities().
         if (ent->has<TextureComponent>()) {
             ++skippedDynamic;
             return;
@@ -173,6 +186,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
         ++bakedGraphics;
     });
 
+    // 6. Log chunk/tile counts for the session log.
     Log::info("Static caches built: chunks=%d (%dx%d) backgroundTiles=%d staticGraphicsTiles=%d skippedDynamicTiles=%d skippedInvalidTiles=%d",
               chunkCountX * chunkCountY, chunkCountX, chunkCountY,
               bakedBackground, bakedGraphics, skippedDynamic, skippedInvalid);
