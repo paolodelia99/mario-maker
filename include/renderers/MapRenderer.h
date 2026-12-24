@@ -20,7 +20,7 @@ public:
 
     virtual ~MapRenderer();
 
-    void renderBackground(ECS::World *world);
+    void renderBackground(ECS::World*);
 
     // Bakes background + static graphics into point-filtered 32x32-tile render
     // texture chunks. Call after Game::initIdsMap(); dynamic tiles keep drawing
@@ -53,14 +53,19 @@ private:
         for (const Chunk& chunk : chunks) {
             BeginTextureMode(chunk.target);
             ClearBackground(BLANK);
-            const int endX = std::min(chunk.tileX + CHUNK_TILES, map_->getWidth());
-            const int endY = std::min(chunk.tileY + CHUNK_TILES, map_->getHeight());
-            for (int i = chunk.tileX; i < endX; ++i) {
-                for (int j = chunk.tileY; j < endY; ++j) {
-                    drawTile(i, j,
-                             (i - chunk.tileX) * GAME_TILE_SIZE,
-                             (j - chunk.tileY) * GAME_TILE_SIZE);
+            try {
+                const int endX = std::min(chunk.tileX + CHUNK_TILES, map_->getWidth());
+                const int endY = std::min(chunk.tileY + CHUNK_TILES, map_->getHeight());
+                for (int i = chunk.tileX; i < endX; ++i) {
+                    for (int j = chunk.tileY; j < endY; ++j) {
+                        drawTile(i, j,
+                                 (i - chunk.tileX) * GAME_TILE_SIZE,
+                                 (j - chunk.tileY) * GAME_TILE_SIZE);
+                    }
                 }
+            } catch (...) {
+                EndTextureMode();
+                throw;
             }
             EndTextureMode();
         }

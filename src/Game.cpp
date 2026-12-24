@@ -113,9 +113,22 @@ void Game::mainLoop() {
 }
 
 Game::~Game() {
-    delete world_;
+    if (world_) {
+        world_->destroyWorld();
+        world_ = nullptr;
+    }
     delete mapRenderer;
+    mapRenderer = nullptr;
     delete textureRenderer;
+    textureRenderer = nullptr;
+    delete enemiesRenderer;
+    enemiesRenderer = nullptr;
+    delete objectRenderer;
+    objectRenderer = nullptr;
+    delete textRenderer_;
+    textRenderer_ = nullptr;
+    delete pMap_;
+    pMap_ = nullptr;
 }
 
 void Game::initWorld() {

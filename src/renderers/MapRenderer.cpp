@@ -10,14 +10,18 @@
 #include "../include/Log.h"
 
 MapRenderer::~MapRenderer() {
+    // Map tile textures are owned by GameMap; only free our own render targets.
     unloadChunks(backgroundChunks_);
     unloadChunks(graphicsChunks_);
-    map_->unloadTextures();
 }
 
 MapRenderer::MapRenderer(GameMap *map, const char* filepath)
 :map_(map), Renderer(filepath)
 {
+    if (map_ == nullptr) {
+        throw std::invalid_argument("MapRenderer: map must not be null");
+    }
+
     texturePositions_.insert({QUESTION_BLOCK_1, Rectangle{368, 0, TILE_SIZE, TILE_SIZE}});
     texturePositions_.insert({QUESTION_BLOCK_2, Rectangle{384, 0, TILE_SIZE, TILE_SIZE}});
     texturePositions_.insert({QUESTION_BLOCK_3, Rectangle{400, 0, TILE_SIZE, TILE_SIZE}});
@@ -48,13 +52,11 @@ MapRenderer::MapRenderer(GameMap *map, const char* filepath)
 }
 
 void MapRenderer::render(ECS::World* world, float delta) {
-    (void) world;
     drawChunks(graphicsChunks_);
     renderOtherEntities(world, delta);
 }
 
-void MapRenderer::renderBackground(ECS::World* world) {
-    (void) world;
+void MapRenderer::renderBackground(ECS::World*) {
     drawChunks(backgroundChunks_);
 }
 
