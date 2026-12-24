@@ -136,3 +136,63 @@ committed) measured about an 83% drop on `map_1.tmx` (2.70 -> 0.45 ms/frame) and
 dominates under software OpenGL. Both stayed at a steady 60 FPS (capped by
 `SetTargetFPS`, Mesa `llvmpipe` on Xvfb); the old baseline was Raylib 6.5-dev /
 C++14, so these are approximate observations, not hardware GPU timings.
+
+## 2026-12-24 — Scope B bugfix sweep final verification
+
+Clean builds and test runs on branch `fix/confirmed-bug-sweep` from `be3efdb`
+(same GCC 16.2.1 / CMake 4.5.1 environment, `/tmp/mm-deps` tmxlite 1.4.5
+prefix, CMake-fetched Raylib 6.2, C++17):
+
+```bash
+cmake -S . -B /tmp/mm-bugfix-final-debug -DCMAKE_BUILD_TYPE=Debug \
+  -DBUILD_TESTING=ON \
+  -DTMXLITE_INCLUDE_DIR=/tmp/mm-deps/include \
+  -DTMXLITE_LIBRARIES=/tmp/mm-deps/lib/libtmxlite.so
+cmake --build /tmp/mm-bugfix-final-debug -j"$(nproc)"
+(cd /tmp && env -u DISPLAY -u WAYLAND_DISPLAY \
+  ctest --test-dir /tmp/mm-bugfix-final-debug --output-on-failure)
+
+cmake -S . -B /tmp/mm-bugfix-final-release -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=OFF \
+  -DTMXLITE_INCLUDE_DIR=/tmp/mm-deps/include \
+  -DTMXLITE_LIBRARIES=/tmp/mm-deps/lib/libtmxlite.so
+cmake --build /tmp/mm-bugfix-final-release -j"$(nproc)"
+
+cmake -S . -B /tmp/mm-bugfix-asan-final -DCMAKE_BUILD_TYPE=Debug \
+  -DBUILD_TESTING=ON \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+  -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address" \
+  -DTMXLITE_INCLUDE_DIR=/tmp/mm-deps/include \
+  -DTMXLITE_LIBRARIES=/tmp/mm-deps/lib/libtmxlite.so
+cmake --build /tmp/mm-bugfix-asan-final -j"$(nproc)"
+(cd /tmp && env -u DISPLAY -u WAYLAND_DISPLAY ASAN_OPTIONS=detect_leaks=0 \
+  /tmp/mm-bugfix-asan-final/tests/mario_maker_tests)
+```
+
+Results:
+
+- Clean Debug (`BUILD_TESTING=ON`): build exit 0, **0 compiler warnings** in
+  the build log (`grep -c 'warning:'` = 0), producing `mario_maker` and
+  `mario_maker_tests`. Headless `ctest` from `/tmp`: **70/70 passed** (100%).
+- Clean Release (`BUILD_TESTING=OFF`): build exit 0, **0 compiler warnings**
+  (`grep -c 'warning:'` = 0). The earlier `GameMap` `malloc` /
+  `-Wstringop-overflow` warning is gone (no diagnostic for `GameMap` in the
+  log). CMake configure still emits the pre-existing
+  `FetchContent_Populate` developer deprecation warning for Raylib; that is
+  not a compiler warning.
+- ASan Debug (`/tmp/mm-bugfix-asan-final`): build exit 0, 0 warnings; the
+  headless ASan test binary ran 70 tests from 15 suites, all passed, exit 0,
+  **0 AddressSanitizer errors** (`ASAN_OPTIONS=detect_leaks=0`).
+- Python `unittest` for the gameplay helper script:
+  `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v scripts/test_play_game.py`
+  -> **9/9 passed**.
+- ASan Xvfb gameplay probe (`scripts/play_game.py`, private auto-picked
+  display, `/tmp/mm-bugfix-asan-final/mario_maker`, `map_1.tmx`,
+  `ASAN_OPTIONS=detect_leaks=0`): driver exit 0, screenshot rendered, and
+  `game-session.log` has **0 AddressSanitizer errors** (no
+  `ERROR: AddressSanitizer`, `heap-use-after-free`, or
+  `heap-buffer-overflow`). Missing `smb_pipe.wav` is skipped with a single
+  `Log::warn` at startup. Under Debug+ASan the software-GL frame time grew to
+  seconds (fixed 10 ms ticks plus ASan overhead), so `play_game.py` ended the
+  child with its signal fallback instead of the ESC path; no sanitizer
+  diagnostics were emitted.
