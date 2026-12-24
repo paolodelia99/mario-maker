@@ -9,6 +9,7 @@
 #include <raylib.h>
 #include "TextureId.h"
 #include "Constants.h"
+#include "../Log.h"
 
 class Renderer {
 public:
@@ -35,10 +36,14 @@ protected:
 
     void loadAtlas() {
         atlas_ = LoadTexture(filepath_);
-        if (IsTextureValid(atlas_)) {
+        const bool valid = IsTextureValid(atlas_);
+        if (valid) {
             SetTextureFilter(atlas_, TEXTURE_FILTER_POINT);
+            Log::info("Atlas loaded: path=%s valid=1 cells=%zu",
+                      filepath_, texturePositions_.size());
         } else {
-            TraceLog(LOG_WARNING, "Renderer: failed to load atlas texture: %s", filepath_);
+            Log::warn("Atlas loaded: path=%s valid=0 cells=%zu",
+                      filepath_, texturePositions_.size());
         }
     }
 

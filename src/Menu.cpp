@@ -3,6 +3,7 @@
 //
 
 #include "../include/Menu.h"
+#include "../include/Log.h"
 
 Menu::Menu(const char* mapFilepath, int width, int height)
 : mapFilepath_(mapFilepath), width(width), height(height)
@@ -12,6 +13,9 @@ Menu::Menu(const char* mapFilepath, int width, int height)
     InitAudioDevice();
 
     SetTargetFPS(60);
+
+    Log::info("Menu initialized: window=%dx%d audioDevice=%s",
+              width, height, IsAudioDeviceReady() ? "ready" : "unavailable");
 }
 
 Menu::~Menu() {
@@ -71,10 +75,15 @@ void Menu::menuLoop() const {
     CloseAudioDevice();
 
     CloseWindow();
+
+    Log::info("Menu loop exited");
 }
 
 void Menu::startGame() const {
+    Log::info("Starting game: map=%s", mapFilepath_ ? mapFilepath_ : "<none>");
     Game game(mapFilepath_, width, height, SECOND_PLAYER);
 
     game.mainLoop();
+
+    Log::info("Returned from game loop");
 }

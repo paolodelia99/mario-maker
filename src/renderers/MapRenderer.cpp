@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <Constants.h>
 #include "renderers/MapRenderer.h"
+#include "../include/Log.h"
 
 MapRenderer::~MapRenderer() {
     unloadChunks(backgroundChunks_);
@@ -81,6 +82,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
 
     auto idsMapComponent = world->findFirst<IdsMapComponent>();
     if (!idsMapComponent) {
+        Log::error("Static cache build failed: IdsMapComponent not found");
         throw std::runtime_error("MapRenderer: IdsMapComponent not found");
     }
 
@@ -101,6 +103,8 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
             bg.tileY = tileY;
             bg.target = LoadRenderTexture(pixelWidth, pixelHeight);
             if (!IsRenderTextureValid(bg.target)) {
+                Log::error("Static cache build failed: background render texture %dx%d at (%d,%d) invalid",
+                           pixelWidth, pixelHeight, tileX, tileY);
                 unloadChunks(backgroundChunks_);
                 unloadChunks(graphicsChunks_);
                 throw std::runtime_error("MapRenderer: failed to create static map cache");
@@ -113,6 +117,8 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
             gfx.tileY = tileY;
             gfx.target = LoadRenderTexture(pixelWidth, pixelHeight);
             if (!IsRenderTextureValid(gfx.target)) {
+                Log::error("Static cache build failed: graphics render texture %dx%d at (%d,%d) invalid",
+                           pixelWidth, pixelHeight, tileX, tileY);
                 unloadChunks(backgroundChunks_);
                 unloadChunks(graphicsChunks_);
                 throw std::runtime_error("MapRenderer: failed to create static map cache");
@@ -126,6 +132,11 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
     auto backgroundLayer = map_.getBackgroundLayer();
     auto graphicsLayer = map_.getGraphicsLayer();
 
+    int bakedBackground = 0;
+    int bakedGraphics = 0;
+    int skippedDynamic = 0;
+    int skippedInvalid = 0;
+
     for (const Chunk& chunk : backgroundChunks_) {
         BeginTextureMode(chunk.target);
         ClearBackground(BLANK);
@@ -137,6 +148,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
                                 (i - chunk.tileX) * GAME_TILE_SIZE,
                                 (j - chunk.tileY) * GAME_TILE_SIZE,
                                 WHITE);
+                    ++bakedBackground;
                 }
             }
         }
@@ -152,21 +164,38 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
                 if (id == 0) continue;
 
                 int entId = idsMap->get(i, j);
-                if (entId < 0) continue;
+                if (entId < 0) {
+                    ++skippedInvalid;
+                    continue;
+                }
 
                 auto ent = world->getById(entId);
-                if (!ent) continue;
-                if (!ent->has<AABBComponent, SolidComponent, TileComponent>()) continue;
-                if (ent->has<TextureComponent>()) continue;
+                if (!ent) {
+                    ++skippedInvalid;
+                    continue;
+                }
+                if (!ent->has<AABBComponent, SolidComponent, TileComponent>()) {
+                    ++skippedInvalid;
+                    continue;
+                }
+                if (ent->has<TextureComponent>()) {
+                    ++skippedDynamic;
+                    continue;
+                }
 
                 DrawTexture(map_.getTexture(id),
                             (i - chunk.tileX) * GAME_TILE_SIZE,
                             (j - chunk.tileY) * GAME_TILE_SIZE,
                             WHITE);
+                ++bakedGraphics;
             }
         }
         EndTextureMode();
     }
+
+    Log::info("Static caches built: chunks=%d (%dx%d) backgroundTiles=%d staticGraphicsTiles=%d skippedDynamicTiles=%d skippedInvalidTiles=%d",
+              chunkCountX * chunkCountY, chunkCountX, chunkCountY,
+              bakedBackground, bakedGraphics, skippedDynamic, skippedInvalid);
 }
 
 void MapRenderer::renderTexture(TextureId textureId, int x, int y) {

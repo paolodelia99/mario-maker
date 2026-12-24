@@ -3,6 +3,7 @@
 //
 
 #include "systems/FlagSystem.h"
+#include "../include/Log.h"
 
 FlagSystem::FlagSystem() {}
 
@@ -26,6 +27,7 @@ void FlagSystem::tick(World *world, float delta) {
                 if (winnerAABB->bottom() < flagPoleBottom_) winnerAABB->collisionBox_.y += .5f;
                 if (flagAABB->bottom() >= flagPoleBottom_) {
                     state_ = WALKING_TO_CASTE;
+                    Log::info("End-of-level: flag lowered, walking to castle");
                     world->emit<SoundEvent>(SoundEvent{SoundId::STAGE_CLEAR});
                 }
                 else flagAABB->collisionBox_.y += 1.0f;
@@ -50,6 +52,7 @@ void FlagSystem::tick(World *world, float delta) {
                     winner_->get<KineticComponent>()->accX_ = 0.0f;
                     winner_->get<PlayerComponent>()->greet = true;
                 }, 150);
+                Log::info("End-of-level: flag sequence complete");
                 world->disableSystem(this);
                 break;
         }
@@ -67,6 +70,11 @@ FlagSystem::~FlagSystem() {
 }
 
 void FlagSystem::receive(World *world, const CollisionWithFinalPoleEvent &collisionWithFinalPole) {
+    Log::info("End-of-level: final pole collision, flag sequence starting");
+    if (!collisionWithFinalPole.pole || !collisionWithFinalPole.pole->get<AABBComponent>()) {
+        Log::error("End-of-level: final pole entity or AABB missing");
+        return;
+    }
     world->enableSystem(this);
 
     collisionWithFinalPole.player->get<PlayerComponent>()->sit = true;
@@ -98,6 +106,9 @@ void FlagSystem::receive(World *world, const CollisionWithFinalPoleEvent &collis
             });
 
     winningFlag_ = world->findFirst<WinnerFlagComponent>();
+    if (!winningFlag_) {
+        Log::warn("End-of-level: WinnerFlagComponent entity not found");
+    }
     finalPole_ = collisionWithFinalPole.pole;
     flagPoleBottom_ = collisionWithFinalPole.pole->get<AABBComponent>()->bottom();
     state_ = TAKING_FLAG_DOWN;
