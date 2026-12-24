@@ -100,6 +100,13 @@ Out of scope:
 - `GameMap` map/tileset loading
 - Renderers, audio, `Game`, and `Menu`
 
+## Useful scripts
+
+Agent utility scripts are indexed in [`scripts/README.md`](scripts/README.md). Use
+[`scripts/play_game.py`](scripts/play_game.py) for headless gameplay verification and
+screenshots through a private Xvfb (no desktop input); see `scripts/README.md` for
+prerequisites, action grammar, and timing rules.
+
 ## Commit policy (required)
 
 Every commit in this repository follows the `/commit-policy` standard:
