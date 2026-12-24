@@ -5,6 +5,18 @@
 #include "../include/Menu.h"
 #include "../include/Log.h"
 
+namespace {
+Font LoadSuperMarioFont(int fontSize, const char* path) {
+    int codepoints[90];
+    int n = 0;
+    for (int c = 32; c <= 126; ++c) {
+        if (c == 38 || c == 96 || c == 123 || c == 125 || c == 126) continue;
+        codepoints[n++] = c;
+    }
+    return LoadFontEx(path, fontSize, codepoints, n);
+}
+}
+
 Menu::Menu(const char* mapFilepath, int width, int height)
 : mapFilepath_(mapFilepath), width(width), height(height)
 {
@@ -30,8 +42,8 @@ void Menu::menuLoop() const {
             (Vector2){200.f, 260.0f},
             (Vector2){200.f, 320.0f}
     };
-    Font titleFont = LoadFontEx(FONT_FILE_NAME, 40, 0, 250);
-    Font textFont = LoadFontEx(FONT_FILE_NAME, 32, 0, 250);
+    Font titleFont = LoadSuperMarioFont(40, FONT_FILE_NAME);
+    Font textFont = LoadSuperMarioFont(32, FONT_FILE_NAME);
     Image coin = LoadImage("../assets/imgs/Gold Coin.png");
     ImageResize(&coin, 35, 35);
     Texture2D coinTexture = LoadTextureFromImage(coin);

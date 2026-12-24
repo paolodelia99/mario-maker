@@ -3,8 +3,20 @@
 //
 #include "TextRenderer.h"
 
+namespace {
+Font LoadSuperMarioFont(int fontSize, const char* path) {
+    int codepoints[90];
+    int n = 0;
+    for (int c = 32; c <= 126; ++c) {
+        if (c == 38 || c == 96 || c == 123 || c == 125 || c == 126) continue;
+        codepoints[n++] = c;
+    }
+    return LoadFontEx(path, fontSize, codepoints, n);
+}
+}
+
 TextRenderer::TextRenderer() {
-    textFont = LoadFontEx(FONT_FILE_NAME, 16, 0, 250);
+    textFont = LoadSuperMarioFont(16, FONT_FILE_NAME);
 }
 
 TextRenderer::~TextRenderer() {

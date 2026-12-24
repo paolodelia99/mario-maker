@@ -2,22 +2,42 @@
 // Created by paolo on 14/02/21.
 //
 #include "AudioManager.h"
+#include "Log.h"
+
+namespace {
+bool tryLoadSound(const char* path, Sound& out) {
+    if (!FileExists(path)) return false;
+    Sound sound = LoadSound(path);
+    if (!IsSoundValid(sound)) return false;
+    out = sound;
+    return true;
+}
+}
 
 AudioManager::AudioManager() {
+    auto loadSound = [this](SoundId id, const char* path) {
+        Sound sound{};
+        if (tryLoadSound(path, sound)) {
+            soundMap_.insert({id, sound});
+        } else {
+            Log::warn("Audio: sound not loaded (missing or invalid): %s", path);
+        }
+    };
+
     // Sounds
-    soundMap_.insert({POWER_UP, LoadSound("../assets/audio/sounds/smb_powerup.wav")});
-    soundMap_.insert({POWER_APPEARS, LoadSound("../assets/audio/sounds/smb_powerup_appears.wav")});
-    soundMap_.insert({MARIO_DIE, LoadSound("../assets/audio/sounds/smb_mariodie.wav")});
-    soundMap_.insert({DOWN_THE_FLAG_POLE, LoadSound("../assets/audio/sounds/smb_flagpole.wav")});
-    soundMap_.insert({STOMP, LoadSound("../assets/audio/sounds/smb_stomp.wav")});
-    soundMap_.insert({UP_1, LoadSound("../assets/audio/sounds/smb_1-up.wav")});
-    soundMap_.insert({COIN, LoadSound("../assets/audio/sounds/smb_coin.wav")});
-    soundMap_.insert({STAGE_CLEAR, LoadSound("../assets/audio/sounds/smb_stage_clear.wav")});
-    soundMap_.insert({JUMP_SMALL, LoadSound("../assets/audio/sounds/smb_jump-small.wav")});
-    soundMap_.insert({JUMP_SUPER, LoadSound("../assets/audio/sounds/smb_jump-super.wav")});
-    soundMap_.insert({FIREBALL, LoadSound("../assets/audio/sounds/smb_fireball.wav")});
-    soundMap_.insert({BRICK_SMASH, LoadSound("../assets/audio/sounds/smb_breakblock.wav")});
-    soundMap_.insert({PIPE_TRAVERSAL, LoadSound("../assets/audio/sounds/smb_pipe.wav")});
+    loadSound(POWER_UP, "../assets/audio/sounds/smb_powerup.wav");
+    loadSound(POWER_APPEARS, "../assets/audio/sounds/smb_powerup_appears.wav");
+    loadSound(MARIO_DIE, "../assets/audio/sounds/smb_mariodie.wav");
+    loadSound(DOWN_THE_FLAG_POLE, "../assets/audio/sounds/smb_flagpole.wav");
+    loadSound(STOMP, "../assets/audio/sounds/smb_stomp.wav");
+    loadSound(UP_1, "../assets/audio/sounds/smb_1-up.wav");
+    loadSound(COIN, "../assets/audio/sounds/smb_coin.wav");
+    loadSound(STAGE_CLEAR, "../assets/audio/sounds/smb_stage_clear.wav");
+    loadSound(JUMP_SMALL, "../assets/audio/sounds/smb_jump-small.wav");
+    loadSound(JUMP_SUPER, "../assets/audio/sounds/smb_jump-super.wav");
+    loadSound(FIREBALL, "../assets/audio/sounds/smb_fireball.wav");
+    loadSound(BRICK_SMASH, "../assets/audio/sounds/smb_breakblock.wav");
+    loadSound(PIPE_TRAVERSAL, "../assets/audio/sounds/smb_pipe.wav");
 
     // Music
     musicMap_.insert({SMB1_MAIN_THEME, LoadMusicStream("../assets/audio/music/01 - Super Mario Bros.mp3")});
