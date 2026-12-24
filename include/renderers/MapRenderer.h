@@ -24,8 +24,10 @@ public:
 
     // Bakes background + static graphics into point-filtered 32x32-tile render
     // texture chunks. Call after Game::initIdsMap(); dynamic tiles keep drawing
-    // via renderOtherEntities(). Safe to call again (unloads old chunks first);
-    // throws std::runtime_error on missing ids map or invalid render textures.
+    // via renderOtherEntities(). Non-zero graphics cells without a solid tile
+    // entity are baked into the background cache as decoration (clouds, hills).
+    // Safe to call again (unloads old chunks first); throws std::runtime_error
+    // on missing ids map or invalid render textures.
     void buildStaticCaches(ECS::World* world);
 
 private:

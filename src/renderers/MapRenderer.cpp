@@ -140,43 +140,46 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
     auto backgroundLayer = map_.getBackgroundLayer();
     auto graphicsLayer = map_.getGraphicsLayer();
 
+    // Valid static/dynamic graphics tile entity, or nullptr for none/invalid.
+    auto solidTileEntityAt = [&](int i, int j) -> ECS::Entity* {
+        int entId = idsMap->get(i, j);
+        if (entId < 0) return nullptr;
+
+        auto ent = world->getById(entId);
+        if (!ent || !ent->has<AABBComponent, SolidComponent, TileComponent>()) return nullptr;
+        return ent;
+    };
+
     int bakedBackground = 0;
+    int bakedDecorations = 0;
     int bakedGraphics = 0;
     int skippedDynamic = 0;
-    int skippedInvalid = 0;
 
-    // 4. Background: every non-zero tile is static; draw once per chunk.
+    // 4. Background: every non-zero tile. Graphics cells with no solid entity
+    //    are decoration (clouds, hills, bushes) drawn over the background tile.
     bakeChunks(backgroundChunks_, [&](int i, int j, int dstX, int dstY) {
-        unsigned int id = backgroundLayer[i][j];
-        if (id == 0) return;
+        unsigned int bgId = backgroundLayer[i][j];
+        if (bgId != 0) {
+            DrawTexture(map_.getTexture(bgId), dstX, dstY, WHITE);
+            ++bakedBackground;
+        }
 
-        DrawTexture(map_.getTexture(id), dstX, dstY, WHITE);
-        ++bakedBackground;
+        unsigned int decorId = graphicsLayer[i][j];
+        if (decorId != 0 && solidTileEntityAt(i, j) == nullptr) {
+            DrawTexture(map_.getTexture(decorId), dstX, dstY, WHITE);
+            ++bakedDecorations;
+        }
     });
 
-    // 5. Static graphics: preserve the original predicate; skip empty cells,
-    //    missing/invalid entities, and dynamic tiles (TextureComponent).
+    // 5. Static graphics: solid tile entities without TextureComponent. Dynamic
+    //    tiles (TextureComponent) still draw every frame via renderOtherEntities().
     bakeChunks(graphicsChunks_, [&](int i, int j, int dstX, int dstY) {
         unsigned int id = graphicsLayer[i][j];
         if (id == 0) return;
 
-        // Missing/invalid entity -> previously skipped (stays invisible).
-        int entId = idsMap->get(i, j);
-        if (entId < 0) {
-            ++skippedInvalid;
-            return;
-        }
+        auto ent = solidTileEntityAt(i, j);
+        if (!ent) return;  // already baked into the background as decoration
 
-        auto ent = world->getById(entId);
-        if (!ent) {
-            ++skippedInvalid;
-            return;
-        }
-        if (!ent->has<AABBComponent, SolidComponent, TileComponent>()) {
-            ++skippedInvalid;
-            return;
-        }
-        // Dynamic tile -> rendered every frame by renderOtherEntities().
         if (ent->has<TextureComponent>()) {
             ++skippedDynamic;
             return;
@@ -187,9 +190,9 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
     });
 
     // 6. Log chunk/tile counts for the session log.
-    Log::info("Static caches built: chunks=%d (%dx%d) backgroundTiles=%d staticGraphicsTiles=%d skippedDynamicTiles=%d skippedInvalidTiles=%d",
+    Log::info("Static caches built: chunks=%d (%dx%d) backgroundTiles=%d backgroundDecorations=%d staticGraphicsTiles=%d skippedDynamicTiles=%d",
               chunkCountX * chunkCountY, chunkCountX, chunkCountY,
-              bakedBackground, bakedGraphics, skippedDynamic, skippedInvalid);
+              bakedBackground, bakedDecorations, bakedGraphics, skippedDynamic);
 }
 
 void MapRenderer::renderTexture(TextureId textureId, int x, int y) {
