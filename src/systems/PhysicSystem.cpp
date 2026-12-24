@@ -207,6 +207,7 @@ void PhysicSystem::checkKineticStaticCollisions(World *world) {
 
         for (auto ent : world->each<KineticComponent, AABBComponent, SolidComponent>())
         {
+            if (ent->isPendingDestroy()) continue;
             ComponentHandle<AABBComponent> aabb = ent->get<AABBComponent>();
             std::unordered_set<int> neighbors = getNeighborIds(map, aabb);
 
@@ -216,6 +217,7 @@ void PhysicSystem::checkKineticStaticCollisions(World *world) {
 
                 auto object = world->getById(id);
                 if (!object) continue;
+                if (object->isPendingDestroy()) continue;
                 if (!object->has<AABBComponent, SolidComponent, TileComponent>()) continue;
 
                 checkYCollision(ent, object);
@@ -229,9 +231,11 @@ void PhysicSystem::checkKineticStaticCollisions(World *world) {
 
     // Check collision with objects
     for (auto entity : world->each<AABBComponent, PlayerComponent, KineticComponent, SolidComponent>()) {
+        if (entity->isPendingDestroy()) continue;
         for (auto obj : world->each<ObjectComponent, AABBComponent, SolidComponent, TextureComponent>()) {
+            if (obj->isPendingDestroy()) continue;
             checkXCollision(entity, obj);
-
+            if (obj->isPendingDestroy()) continue;
             checkYCollision(entity, obj);
         }
     }
@@ -270,6 +274,7 @@ void PhysicSystem::checkKineticKineticCollisions(World* world) {
         for (auto ent : world->each<KineticComponent, AABBComponent, SolidComponent>())
         {
             if (ent->has<FrozenComponent>()) continue;
+            if (ent->isPendingDestroy()) continue;
             ComponentHandle<AABBComponent> aabb = ent->get<AABBComponent>();
             std::vector<std::unordered_set<int>> neighbors = getNeighborIds(map, aabb);
 
@@ -283,6 +288,7 @@ void PhysicSystem::checkKineticKineticCollisions(World* world) {
 
                         auto object = world->getById(id);
                         if (!object) continue;
+                        if (object->isPendingDestroy()) continue;
                         if (!object->has<AABBComponent, SolidComponent, KineticComponent>()) continue;
 
                         checkYCollision(ent, object);
@@ -555,9 +561,11 @@ void PhysicSystem::checkCollisionWithSolidObject(Entity *ent1, Entity *ent2) {
 }
 
 bool PhysicSystem::checkCollisionWithObject(Entity *ent1, Entity *ent2) {
+    if (!ent1 || !ent2) return false;
+
     World* world = ent1->getWorld();
-    Entity* player;
-    Entity* object;
+    Entity* player = nullptr;
+    Entity* object = nullptr;
 
     if (ent1->has<PlayerComponent>() && ent2->has<ObjectComponent>()) {
         player = ent1;
@@ -565,33 +573,36 @@ bool PhysicSystem::checkCollisionWithObject(Entity *ent1, Entity *ent2) {
     } else if (ent2->has<PlayerComponent>() && ent1->has<ObjectComponent>()) {
         player = ent2;
         object = ent1;
-    } else {
-        player = NULL;
-        object = NULL;
     }
 
-    if (player && object) {
-        auto objType = object->get<ObjectComponent>()->type;
+    if (!player || !object) return false;
+    if (player->isPendingDestroy() || object->isPendingDestroy()) return true;
 
-        switch (objType) {
-            case Object::FINAL_FLAG_POLE:
-                return false;
-            case Object::COIN:
-            case Object::COIN_10:
-            case Object::COIN_30:
-            case Object::COIN_50:
-                world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, object));
-                world->emit<SoundEvent>(SoundId::COIN);
-                break;
-            default:
-                break;
-        }
-        return true;
+    auto obj = object->get<ObjectComponent>();
+    if (!obj) return false;
+
+    auto objType = obj->type;
+
+    switch (objType) {
+        case Object::FINAL_FLAG_POLE:
+            return false;
+        case Object::COIN:
+        case Object::COIN_10:
+        case Object::COIN_30:
+        case Object::COIN_50:
+            world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, object));
+            world->emit<SoundEvent>(SoundId::COIN);
+            break;
+        default:
+            break;
     }
-    return false;
+    return true;
 }
 
 void PhysicSystem::checkCollisionWithCollectible(Entity *ent1, Entity *ent2) {
+    if (!ent1 || !ent2) return;
+    if (ent1->isPendingDestroy() || ent2->isPendingDestroy()) return;
+
     World* world = ent1->getWorld();
 
     if (ent2->has<CollectibleComponent>() && ent1->has<PlayerComponent>()) {

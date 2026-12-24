@@ -114,4 +114,60 @@ TEST_F(ScoreSystemTest, FloatingScoreTextExpiresAfterDefaultTtl) {
     EXPECT_EQ(scope.world->getById(id), nullptr);
 }
 
+TEST_F(ScoreSystemTest, DuplicateCoinEventBeforeCleanupCountsOnce) {
+    ECS::Entity* coin = makeCoin(scope.world, Object::COIN, 4.0f, 8.0f);
+    const auto coinId = coin->getEntityId();
+
+    scope.world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, coin));
+    scope.world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, coin));
+
+    EXPECT_TRUE(coin->isPendingDestroy());
+    EXPECT_NE(scope.world->getById(coinId), nullptr);
+    EXPECT_EQ(static_cast<int>(coinText->get<TextComponent>()->getValue()), 1);
+    EXPECT_EQ(static_cast<int>(scoreText->get<TextComponent>()->getValue()), 100);
+
+    scope.world->cleanup();
+    EXPECT_EQ(scope.world->getById(coinId), nullptr);
+}
+
+TEST(ScoreSystemGuardsTest, MissingCountersIgnoreAddScoreEvent) {
+    WorldScope scope;
+    scope.world->registerSystem(new ScoreSystem());
+
+    scope.world->emit<AddScoreEvent>(AddScoreEvent(200, Vector2{10.0f, 20.0f}));
+    scope.world->tick(0.0f);
+}
+
+TEST(ScoreSystemGuardsTest, MissingCountersIgnoreCoinEvent) {
+    WorldScope scope;
+    scope.world->registerSystem(new ScoreSystem());
+
+    ECS::Entity* player = scope.world->create();
+    player->assign<PlayerComponent>();
+    ECS::Entity* coin = makeCoin(scope.world, Object::COIN, 4.0f, 8.0f);
+
+    scope.world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, coin));
+    scope.world->tick(0.0f);
+
+    EXPECT_FALSE(coin->isPendingDestroy());
+}
+
+TEST_F(ScoreSystemTest, NullCoinEventIsIgnored) {
+    scope.world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, nullptr));
+
+    EXPECT_EQ(static_cast<int>(coinText->get<TextComponent>()->getValue()), 0);
+    EXPECT_EQ(static_cast<int>(scoreText->get<TextComponent>()->getValue()), 0);
+}
+
+TEST_F(ScoreSystemTest, CoinWithoutObjectComponentIsIgnored) {
+    ECS::Entity* untyped = scope.world->create();
+    untyped->assign<AABBComponent>(Rectangle{4.0f, 8.0f, 32.0f, 32.0f});
+
+    scope.world->emit<CollisionWithCoinEvent>(CollisionWithCoinEvent(player, untyped));
+
+    EXPECT_FALSE(untyped->isPendingDestroy());
+    EXPECT_EQ(static_cast<int>(coinText->get<TextComponent>()->getValue()), 0);
+    EXPECT_EQ(static_cast<int>(scoreText->get<TextComponent>()->getValue()), 0);
+}
+
 } // namespace

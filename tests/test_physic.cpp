@@ -5,11 +5,22 @@
 #include "ECS.h"
 #include "TestWorld.h"
 #include "Components.h"
+#include "Events.h"
 #include "Constants.h"
 #include "renderers/TextureId.h"
 #include "systems/PhysicSystem.h"
+#include "systems/ScoreSystem.h"
 
 namespace {
+
+struct CoinSoundRecorder : ECS::EventSubscriber<SoundEvent> {
+    int coinCount = 0;
+
+    void receive(ECS::World* world, const SoundEvent& event) override {
+        (void) world;
+        if (event.soundId == SoundId::COIN) ++coinCount;
+    }
+};
 
 struct MapsSetup {
     ECS::Entity* staticMapEntity;
@@ -238,4 +249,39 @@ TEST(PhysicSystemTest, OutsideMapBodiesAreDestroyed) {
     EXPECT_TRUE(body->isPendingDestroy());
     scope.world->cleanup();
     EXPECT_EQ(scope.world->getById(bodyId), nullptr);
+}
+
+TEST(PhysicSystemTest, PartialOverlapCoinPickupCountsOnce) {
+    CoinSoundRecorder sounds;
+    WorldScope scope;
+    setupMaps(scope.world, 20, 20);
+
+    ECS::Entity* coinText = scope.world->create();
+    coinText->assign<TextComponent>(Text::Type::COIN_COUNTER, Vector2{0.0f, 0.0f}, 0);
+    ECS::Entity* scoreText = scope.world->create();
+    scoreText->assign<TextComponent>(Text::Type::SCORE_COUNTER, Vector2{10.0f, 0.0f}, 0);
+
+    scope.world->subscribe<SoundEvent>(&sounds);
+    scope.world->registerSystem(new ScoreSystem());
+
+    ECS::Entity* player = scope.world->create();
+    player->assign<PlayerComponent>();
+    player->assign<AABBComponent>(Rectangle{64.0f, 64.0f, 32.0f, 32.0f});
+    player->assign<KineticComponent>(0.0f, 0.0f);
+    player->assign<SolidComponent>();
+
+    ECS::Entity* coin = scope.world->create();
+    coin->assign<ObjectComponent>(Object::COIN);
+    coin->assign<AABBComponent>(Rectangle{76.0f, 76.0f, 32.0f, 32.0f});
+    coin->assign<SolidComponent>();
+    coin->assign<TextureComponent>(COIN_1);
+
+    registerPhysic(scope.world);
+
+    scope.world->tick(0.0f);
+
+    EXPECT_EQ(static_cast<int>(coinText->get<TextComponent>()->getValue()), 1);
+    EXPECT_EQ(static_cast<int>(scoreText->get<TextComponent>()->getValue()), 100);
+    EXPECT_TRUE(coin->isPendingDestroy());
+    EXPECT_EQ(sounds.coinCount, 1);
 }
