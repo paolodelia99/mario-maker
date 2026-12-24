@@ -12,6 +12,7 @@ set(LOGIC_SYSTEM_SOURCES
     ${CMAKE_SOURCE_DIR}/src/GameMap.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/TileSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/EnemySystem.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/FlagSystem.cpp
 )
 
 set(TEST_SOURCES

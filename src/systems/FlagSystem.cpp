@@ -5,7 +5,8 @@
 #include "systems/FlagSystem.h"
 #include "../include/Log.h"
 
-FlagSystem::FlagSystem() {}
+FlagSystem::FlagSystem()
+        : winner_(nullptr), state_(NONE), winningFlag_(nullptr), flagPoleBottom_(0.0f), finalPole_(nullptr) {}
 
 void FlagSystem::unconfigure(World *world) {
     EntitySystem::unconfigure(world);
@@ -16,7 +17,7 @@ void FlagSystem::unconfigure(World *world) {
 void FlagSystem::tick(World *world, float delta) {
     EntitySystem::tick(world, delta);
 
-    if (winner_ && winningFlag_) {
+    if (winner_ && winningFlag_ && finalPole_) {
         switch (state_) {
             case NONE:
                 break;

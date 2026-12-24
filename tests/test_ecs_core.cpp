@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <vector>
 
 #include "ECS.h"
@@ -108,4 +109,133 @@ TEST(EcsCore, TicksEnabledSystemsInRegistrationOrder) {
     log.clear();
     scope.world->tick(0.0f);
     EXPECT_EQ(log, (std::vector<int>{2, 1}));
+}
+
+TEST(EcsCore, RegisterSystemRollbackOnConfigureThrow) {
+    struct ThrowingSystem : ECS::EntitySystem {
+        int* unconfigureCount;
+        int* destructorCount;
+        ThrowingSystem(int* unconfigure, int* destructor)
+                : unconfigureCount(unconfigure), destructorCount(destructor) {}
+        ~ThrowingSystem() override { ++*destructorCount; }
+        void configure(ECS::World*) override { throw std::runtime_error("boom"); }
+        void unconfigure(ECS::World*) override { ++*unconfigureCount; }
+    };
+    struct RecordingSystem : ECS::EntitySystem {
+        int* ticks;
+        explicit RecordingSystem(int* t) : ticks(t) {}
+        void tick(ECS::World*, ECS::DefaultTickData) override { ++*ticks; }
+    };
+
+    int unconfigureCount = 0;
+    int destructorCount = 0;
+    int ticks = 0;
+    WorldScope scope;
+
+    EXPECT_THROW(
+            scope.world->registerSystem(new ThrowingSystem(&unconfigureCount, &destructorCount)),
+            std::runtime_error);
+    EXPECT_EQ(unconfigureCount, 1);
+    EXPECT_EQ(destructorCount, 1);
+
+    scope.world->registerSystem(new RecordingSystem(&ticks));
+    scope.world->tick(0.0f);
+    EXPECT_EQ(ticks, 1);
+
+    scope.destroy();
+    EXPECT_EQ(unconfigureCount, 1);
+    EXPECT_EQ(destructorCount, 1);
+}
+
+TEST(EcsCore, DisabledSystemsUnconfiguredAndFreedOnDestroy) {
+    struct CountingSystem : ECS::EntitySystem {
+        int* unconfigureCount;
+        int* destructorCount;
+        CountingSystem(int* unconfigure, int* destructor)
+                : unconfigureCount(unconfigure), destructorCount(destructor) {}
+        ~CountingSystem() override { ++*destructorCount; }
+        void unconfigure(ECS::World*) override { ++*unconfigureCount; }
+    };
+
+    int disabledUnconfigure = 0;
+    int disabledDestructor = 0;
+    int activeUnconfigure = 0;
+    int activeDestructor = 0;
+    WorldScope scope;
+    auto* disabled = scope.world->registerSystem(
+            new CountingSystem(&disabledUnconfigure, &disabledDestructor));
+    scope.world->disableSystem(disabled);
+    scope.world->registerSystem(new CountingSystem(&activeUnconfigure, &activeDestructor));
+
+    scope.destroy();
+    EXPECT_EQ(disabledUnconfigure, 1);
+    EXPECT_EQ(disabledDestructor, 1);
+    EXPECT_EQ(activeUnconfigure, 1);
+    EXPECT_EQ(activeDestructor, 1);
+}
+
+TEST(EcsCore, TickAllowsSystemMutationWithoutInvalidatingIterators) {
+    struct MutatingSystem : ECS::EntitySystem {
+        std::vector<int>* log;
+        ECS::EntitySystem* toDisable = nullptr;
+        ECS::EntitySystem* toEnable = nullptr;
+        bool mutated = false;
+        explicit MutatingSystem(std::vector<int>* l) : log(l) {}
+        void tick(ECS::World* world, ECS::DefaultTickData) override {
+            log->push_back(1);
+            if (!mutated) {
+                mutated = true;
+                world->disableSystem(toDisable);
+                world->enableSystem(toEnable);
+            }
+        }
+    };
+    struct TagSystem : ECS::EntitySystem {
+        std::vector<int>* log;
+        int tag;
+        bool disableSelf = false;
+        TagSystem(std::vector<int>* l, int t) : log(l), tag(t) {}
+        void tick(ECS::World* world, ECS::DefaultTickData) override {
+            log->push_back(tag);
+            if (disableSelf) {
+                world->disableSystem(this);
+            }
+        }
+    };
+
+    std::vector<int> log;
+    WorldScope scope;
+    auto* mutator = new MutatingSystem(&log);
+    auto* disabled = new TagSystem(&log, 2);
+    auto* third = new TagSystem(&log, 3);
+    auto* dormant = new TagSystem(&log, 4);
+    mutator->toDisable = disabled;
+    mutator->toEnable = dormant;
+    scope.world->registerSystem(mutator);
+    scope.world->registerSystem(disabled);
+    scope.world->registerSystem(third);
+    scope.world->registerSystem(dormant);
+    scope.world->disableSystem(dormant);
+
+    // Disabling 2 mid-tick skips it; enabling 4 mid-tick waits for the next tick.
+    scope.world->tick(0.0f);
+    EXPECT_EQ(log, (std::vector<int>{1, 3}));
+
+    log.clear();
+    scope.world->tick(0.0f);
+    EXPECT_EQ(log, (std::vector<int>{1, 3, 4}));
+
+    // A system that disables itself must not break iteration for later systems.
+    auto* selfDisabling = new TagSystem(&log, 5);
+    selfDisabling->disableSelf = true;
+    scope.world->registerSystem(selfDisabling);
+    scope.world->registerSystem(new TagSystem(&log, 6));
+
+    log.clear();
+    scope.world->tick(0.0f);
+    EXPECT_EQ(log, (std::vector<int>{1, 3, 4, 5, 6}));
+
+    log.clear();
+    scope.world->tick(0.0f);
+    EXPECT_EQ(log, (std::vector<int>{1, 3, 4, 6}));
 }

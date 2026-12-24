@@ -6,6 +6,7 @@
 #include "Components.h"
 #include "TestWorld.h"
 #include "systems/CameraSystem.h"
+#include "systems/FlagSystem.h"
 
 namespace {
 
@@ -114,6 +115,17 @@ TEST(CameraSystemTest, DefreezesCloseFrozenEnemiesAndFreezesDistantCannons) {
     EXPECT_TRUE(distantEnemy->has<FrozenComponent>());
     EXPECT_TRUE(farCannon->has<FrozenComponent>());
     EXPECT_FALSE(closeCannon->has<FrozenComponent>());
+}
+
+TEST(FlagSystemTest, NullPointersTickSafelyAndTeardownIsClean) {
+    WorldScope scope;
+    FlagSystem* flagSystem = new FlagSystem();
+    scope.world->registerSystem(flagSystem);
+
+    EXPECT_NO_THROW(scope.world->tick(0.0f));
+
+    scope.world->disableSystem(flagSystem);
+    EXPECT_NO_THROW(scope.destroy());
 }
 
 } // namespace

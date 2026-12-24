@@ -627,7 +627,23 @@ namespace ECS
         EntitySystem* registerSystem(EntitySystem* system)
         {
             systems.push_back(system);
-            system->configure(this);
+            try
+            {
+                system->configure(this);
+            }
+            catch (...)
+            {
+                systems.pop_back();
+                try
+                {
+                    system->unconfigure(this);
+                }
+                catch (...)
+                {
+                }
+                delete system;
+                throw;
+            }
 
             return system;
         }
@@ -811,8 +827,13 @@ namespace ECS
 #ifndef ECS_TICK_NO_CLEANUP
             cleanup();
 #endif
-            for (auto* system : systems)
+            auto snapshot = systems;
+            for (auto* system : snapshot)
             {
+                if (std::find(systems.begin(), systems.end(), system) == systems.end())
+                {
+                    continue;
+                }
 #ifdef ECS_TICK_TYPE_VOID
                 system->tick(this);
 #else
@@ -961,7 +982,34 @@ namespace ECS
     {
         for (auto* system : systems)
         {
-            system->unconfigure(this);
+            try
+            {
+                system->unconfigure(this);
+            }
+            catch (...)
+            {
+            }
+        }
+
+        for (auto* system : disabledSystems)
+        {
+            try
+            {
+                system->unconfigure(this);
+            }
+            catch (...)
+            {
+            }
+        }
+
+        for (auto* system : systems)
+        {
+            delete system;
+        }
+
+        for (auto* system : disabledSystems)
+        {
+            delete system;
         }
 
         for (auto* ent : entities)
@@ -974,12 +1022,6 @@ namespace ECS
 
             std::allocator_traits<EntityAllocator>::destroy(entAlloc, ent);
             std::allocator_traits<EntityAllocator>::deallocate(entAlloc, ent, 1);
-        }
-
-        for (auto* system : systems)
-        {
-            std::allocator_traits<SystemAllocator>::destroy(systemAlloc, system);
-            std::allocator_traits<SystemAllocator>::deallocate(systemAlloc, system, 1);
         }
     }
 
