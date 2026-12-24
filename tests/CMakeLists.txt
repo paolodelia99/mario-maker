@@ -62,4 +62,6 @@ if(Python3_Interpreter_FOUND)
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/convert_world1_maps.py --check)
     add_test(NAME world1_sprites_check
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/build_world1_sprites.py --check)
+    add_test(NAME world1_pipe_sound_check
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/generate_pipe_sound.py --check)
 endif()
