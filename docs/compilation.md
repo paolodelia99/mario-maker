@@ -128,3 +128,11 @@ Build exited 0 with **0 warnings and 0 errors**, producing
 CMake pin and after the atlas renderer, chunked map caches, and `Log.cpp` were
 added. Note that `grep -m1 RAYLIB_VERSION` matches `RAYLIB_VERSION_MAJOR 6`
 first; use `grep -F '#define RAYLIB_VERSION  "6.2"'` to check the pinned string.
+
+A temporary CPU-side `Game::render()` proxy (`renderCpu`, reverted; no probe code
+committed) measured about an 83% drop on `map_1.tmx` (2.70 -> 0.45 ms/frame) and
+76% on `playground_world.tmx` (1.06 -> 0.25 ms/frame), while `BeginDrawing`..
+`EndDrawing` (`drawCpu`) stayed roughly flat because `EndDrawing()` present/swap
+dominates under software OpenGL. Both stayed at a steady 60 FPS (capped by
+`SetTargetFPS`, Mesa `llvmpipe` on Xvfb); the old baseline was Raylib 6.5-dev /
+C++14, so these are approximate observations, not hardware GPU timings.
