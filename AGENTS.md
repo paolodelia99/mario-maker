@@ -18,18 +18,23 @@ game.
 Prerequisites:
 
 - CMake >= 3.16 and a C++14 compiler
+- GoogleTest (e.g. 1.18 / system `/usr/lib/cmake/GTest`) for the default
+  configure: `include(CTest)` sets `BUILD_TESTING` to `ON`, so
+  `tests/CMakeLists.txt` runs `find_package(GTest REQUIRED)` by default. The
+  game itself only needs CMake, a C++14 compiler, tmxlite, and Raylib.
 - tmxlite installed system-wide (`find_package(TMXLITE REQUIRED)` via
   `cmake/modules/FindTMXLITE.cmake`; pass `-DTMXLITE_INCLUDE_DIR=...` and
   `-DTMXLITE_LIBRARIES=...` if it is not in a standard path)
 - Raylib >= 3.5.0, or network access: CMake fetches and builds Raylib via
   `FetchContent` when it is not found locally
 
-From the repository root:
+Because `include(CTest)` defaults `BUILD_TESTING` to `ON`, a plain configure
+also configures the tests and requires GoogleTest. For a game-only build pass
+`-DBUILD_TESTING=OFF`. From the repository root:
 
 ```bash
-mkdir -p build && cd build
-cmake ..
-cmake --build .          # produces build/mario_maker
+cmake -S . -B build -DBUILD_TESTING=OFF   # game-only; skips tests and GoogleTest
+cmake --build build -j                   # produces build/mario_maker
 ```
 
 Run from the build directory. All asset paths are hardcoded as `../assets/...`
@@ -44,9 +49,11 @@ Other available maps: `../assets/maps/map_1.tmx`.
 
 ### Run tests
 
-The headless tests use GoogleTest (`find_package(GTest REQUIRED)`), so
-GoogleTest must be installed for `BUILD_TESTING=ON` configure to succeed. From
-the repository root:
+The root `CMakeLists.txt` calls `include(CTest)`, so `BUILD_TESTING` defaults
+to `ON`; the headless tests use GoogleTest (`find_package(GTest REQUIRED)`),
+so GoogleTest must be installed for a default configure to succeed. Use
+`cmake -S . -B build -DBUILD_TESTING=OFF` for a game-only build. From the
+repository root:
 
 ```bash
 cmake -S . -B build -DBUILD_TESTING=ON \
@@ -58,7 +65,8 @@ ctest --test-dir build --output-on-failure
 Run a single test with `ctest --test-dir build -R <regex>` or
 `./build/tests/mario_maker_tests --gtest_filter=...`. The test target compiles
 as C++17 (the game stays C++14), runs headless and independent of the working
-directory, and never calls `InitWindow`, `InitAudioDevice`, or `LoadTexture`.
+directory, and never calls `InitWindow`, `InitAudioDevice`, `LoadTexture`,
+`LoadSound`, or `LoadMusicStream`.
 
 Notes:
 
@@ -82,8 +90,8 @@ Covered:
 - ECS core behavior and event subscription/unsubscription (`ECS.h`,
   `Events.h`)
 - Core components and spatial hash (`Components.h`)
-- `TimerSystem`, `AnimationSystem`, `IdsMapSystem`/spatial hash,
-  `ScoreSystem`, `CameraSystem`, and basic `PhysicSystem` movement/collision
+- `TimerSystem`, `AnimationSystem`, `IdsMapSystem`, `ScoreSystem`,
+  `CameraSystem`, and basic `PhysicSystem` movement/collision
 
 Out of scope:
 
