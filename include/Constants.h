@@ -13,6 +13,8 @@ constexpr const char* SMB1_OBJECT_TILESET_PATH = "../assets/tilesets/objects-til
 
 constexpr const char* FONT_FILE_NAME = "../assets/fonts/SuperMario256.ttf";
 
+constexpr const char* DEFAULT_WORLD_MAP_PATH = "../assets/maps/world_1_1.tmx";
+
 constexpr bool SECOND_PLAYER = false;
 
 constexpr int GAME_TILE_SIZE = 32;

@@ -561,6 +561,7 @@ struct CameraComponent {
     }
 
     Camera2D camera;
+    bool snap = false;
 };
 
 struct IdsMapComponent {

@@ -4,43 +4,85 @@
 
 #include "../include/Game.h"
 #include "../include/Log.h"
-#include "systems/PortalSystem.h"
+
+#include <exception>
+#include <string>
 
 Game::Game(const char *mapName, const int screenWidth, const int screenHeight, bool secondPlayer)
-:run(true)
-, pause(false)
-, secondPlayer(secondPlayer)
-, world_(nullptr)
-, pMap_(nullptr)
-, cameraId_(0)
+: secondPlayer(secondPlayer)
 , screenWidth_(screenWidth)
 , screenHeight_(screenHeight)
-, animationSystem_(nullptr)
-, soundSystem_(nullptr)
-, mapRenderer(nullptr)
-, textureRenderer(nullptr)
-, enemiesRenderer(nullptr)
-, objectRenderer(nullptr)
-, textRenderer_(nullptr)
 {
+    run = true;
+    pause = false;
+    world_ = nullptr;
+    pMap_ = nullptr;
+    cameraId_ = 0;
+    animationSystem_ = nullptr;
+    soundSystem_ = nullptr;
+    mapRenderer = nullptr;
+    textureRenderer = nullptr;
+    enemiesRenderer = nullptr;
+    objectRenderer = nullptr;
+    textRenderer_ = nullptr;
+
+    initialMapPath_ = (mapName && mapName[0] != '\0') ? mapName : DEFAULT_WORLD_MAP_PATH;
+    currentMapPath_ = initialMapPath_;
+
     Log::info("Game constructed: map=%s secondPlayer=%d",
-              mapName ? mapName : "<none>", secondPlayer ? 1 : 0);
-    world_ = ECS::World::createWorld();
-    pMap_ = new GameMap(mapName);
-    pMap_->loadMap(world_);
-    Log::info("Game: map entities loaded");
-    mapRenderer = new MapRenderer(pMap_, SMB1_TILESET_PATH);
+              initialMapPath_.c_str(), secondPlayer ? 1 : 0);
+
     textureRenderer = new TextureRenderer(SBM1_PLAYER_TILESET_PATH);
     enemiesRenderer = new EnemiesRenderer(SMB1_ENEMIES_TILESET_PATH);
     objectRenderer = new ObjectRenderer(SMB1_OBJECT_TILESET_PATH);
     textRenderer_ = new TextRenderer();
 }
 
+void Game::unloadWorld() {
+    delete mapRenderer;
+    mapRenderer = nullptr;
+
+    if (world_) {
+        world_->destroyWorld();
+        world_ = nullptr;
+    }
+    soundSystem_ = nullptr;
+    animationSystem_ = nullptr;
+
+    delete pMap_;
+    pMap_ = nullptr;
+}
+
+bool Game::loadLevel(const std::string& mapPath, const std::string& spawnPortalId) {
+    unloadWorld();
+    try {
+        world_ = ECS::World::createWorld();
+        pMap_ = new GameMap(mapPath);
+        pMap_->loadMap(world_);
+        mapRenderer = new MapRenderer(pMap_, SMB1_TILESET_PATH);
+        currentMapPath_ = mapPath;
+        initWorld(spawnPortalId);
+        Log::info("Level loaded: map=%s portal=%s", mapPath.c_str(), spawnPortalId.c_str());
+        return true;
+    } catch (const std::string& e) {
+        Log::error("Level load failed: %s", e.c_str());
+    } catch (const char* e) {
+        Log::error("Level load failed: %s", e ? e : "<null>");
+    } catch (const std::exception& e) {
+        Log::error("Level load failed: %s", e.what());
+    } catch (...) {
+        Log::error("Level load failed: unknown exception");
+    }
+    unloadWorld();
+    run = false;
+    return false;
+}
+
 void Game::mainLoop() {
-
-    initWorld();
-
-    ECS::ComponentHandle<CameraComponent> camera = world_->getById(cameraId_)->get<CameraComponent>();
+    if (!loadLevel(initialMapPath_, "")) {
+        Log::error("Initial level load failed; exiting game loop");
+        return;
+    }
 
     SetTargetFPS(FPS);
     const double startTime = GetTime();
@@ -55,19 +97,51 @@ void Game::mainLoop() {
         double current = GetTime();
         double elapsed = current - previous;
         previous = current;
-        lag += elapsed;
 
-        // Handle Inputs
-        handleInput();
-
-        //Update
-        while (lag >= MS_PER_UPDATE) {
-            world_->tick(0.0f);
-            // world_->disableSystem(animationSystem_);
-            lag -= MS_PER_UPDATE;
+        if (transition_.isActive()) {
+            transition_.update(static_cast<float>(elapsed));
+            if (transition_.consumeLoadTrigger()) {
+                captureProgressFromWorld(!transition_.currentRequest().restartCurrent);
+                const auto& req = transition_.currentRequest();
+                if (req.mapPath.empty() && !req.restartCurrent) {
+                    Log::info("Level sequence complete: returning to menu");
+                    run = false;
+                } else {
+                    if (!loadLevel(req.mapPath, req.portalId)) {
+                        run = false;
+                    } else {
+                        transition_.notifyLoadComplete();
+                    }
+                }
+                if (!run) break;
+            }
         }
 
-        // world_->enableSystem(animationSystem_);
+        // Re-fetch every frame: loadLevel replaces the world and its entities.
+        ECS::ComponentHandle<CameraComponent> camera;
+        auto* cameraEntity = world_ ? world_->getById(cameraId_) : nullptr;
+        camera = cameraEntity ? cameraEntity->get<CameraComponent>()
+                              : ECS::ComponentHandle<CameraComponent>();
+
+        if (!transition_.isWorldFrozen()) {
+            lag += elapsed;
+
+            // Handle Inputs
+            handleInput();
+
+            // Update
+            int steps = 0;
+            while (lag >= MS_PER_UPDATE && steps < 20) {
+                world_->tick(0.0f);
+                lag -= MS_PER_UPDATE;
+                ++steps;
+            }
+            if (lag >= MS_PER_UPDATE) lag = 0.0;
+        } else {
+            lag = 0.0;
+        }
+
+        if (!transition_.isActive()) pollTransitionRequest();
 
         updateMusicStream();
 
@@ -76,32 +150,44 @@ void Game::mainLoop() {
 
         ClearBackground({0, 0, 0});
 
-        BeginMode2D(camera.get().camera);
+        if (camera) {
+            BeginMode2D(camera->camera);
 
-        render(static_cast<float>(lag / MS_PER_UPDATE));
+            render(static_cast<float>(lag / MS_PER_UPDATE));
 
-        // just for showing the center of the camera
+            // just for showing the center of the camera
 #ifdef DEBUG
-        DrawLine(camera->camera.target.x, - screenHeight_ * 10, camera->camera.target.x, screenHeight_ * 10, GREEN);
-        DrawLine(- screenWidth_ * 5, camera->camera.target.y, screenWidth_ * 5, camera->camera.target.y, GREEN);
+            DrawLine(camera->camera.target.x, - screenHeight_ * 10, camera->camera.target.x, screenHeight_ * 10, GREEN);
+            DrawLine(- screenWidth_ * 5, camera->camera.target.y, screenWidth_ * 5, camera->camera.target.y, GREEN);
 #endif
 
-        EndMode2D();
+            EndMode2D();
+        }
 
         // Draw scores
         textRenderer_->render(world_);
+
+        if (transition_.isActive() && transition_.fadeAlpha() > 0.0f) {
+            DrawRectangle(0, 0, screenWidth_, screenHeight_,
+                          Fade(BLACK, transition_.fadeAlpha()));
+        }
 
         EndDrawing();
         ++frames;
 
         current = GetTime();
         if (current >= nextHeartbeat) {
-            auto lead = world_->findFirst<LeadCameraComponent>();
+            auto* heartbeatCameraEntity = world_ ? world_->getById(cameraId_) : nullptr;
+            auto heartbeatCamera = heartbeatCameraEntity
+                    ? heartbeatCameraEntity->get<CameraComponent>()
+                    : ECS::ComponentHandle<CameraComponent>();
+            auto lead = world_ ? world_->findFirst<LeadCameraComponent>() : nullptr;
             auto leadAABB = lead ? lead->get<AABBComponent>() : ECS::ComponentHandle<AABBComponent>();
-            Log::info("Heartbeat: elapsed=%.1fs fps=%d frameTime=%.2fms camera=(%.1f,%.1f) player=(%.1f,%.1f)",
+            Log::info("Heartbeat: elapsed=%.1fs fps=%d frameTime=%.2fms map=%s camera=(%.1f,%.1f) player=(%.1f,%.1f)",
                       current - startTime, GetFPS(), GetFrameTime() * 1000.0f,
-                      camera ? camera->camera.target.x : 0.0f,
-                      camera ? camera->camera.target.y : 0.0f,
+                      currentMapPath_.c_str(),
+                      heartbeatCamera ? heartbeatCamera->camera.target.x : 0.0f,
+                      heartbeatCamera ? heartbeatCamera->camera.target.y : 0.0f,
                       leadAABB ? leadAABB->left() : 0.0f,
                       leadAABB ? leadAABB->top() : 0.0f);
             nextHeartbeat = current + 5.0;
@@ -109,31 +195,14 @@ void Game::mainLoop() {
     }
 
     const double totalElapsed = GetTime() - startTime;
-    const char* reason = WindowShouldClose() ? "window close" : (restart ? "restart" : "run false");
+    const char* reason = WindowShouldClose() ? "window close" : "run false";
     Log::info("Game loop exit: reason=%s elapsed=%.2fs frames=%llu avgFps=%.1f",
               reason, totalElapsed, frames,
               totalElapsed > 0.0 ? static_cast<double>(frames) / totalElapsed : 0.0);
-
-    if (restart) {
-        restart = !restart;
-        run = true;
-        world_->reset();
-        world_->destroyWorld();
-        world_ = ECS::World::createWorld();
-        mainLoop();
-    }
-
 }
 
 Game::~Game() {
-    if (world_) {
-        world_->destroyWorld();
-        world_ = nullptr;
-    }
-    delete mapRenderer;
-    mapRenderer = nullptr;
-    delete pMap_;
-    pMap_ = nullptr;
+    unloadWorld();
     delete textureRenderer;
     textureRenderer = nullptr;
     delete enemiesRenderer;
@@ -144,10 +213,10 @@ Game::~Game() {
     textRenderer_ = nullptr;
 }
 
-void Game::initWorld() {
+void Game::initWorld(const std::string& spawnPortalId) {
 
     Log::info("World init: players");
-    initPlayers();
+    initPlayers(spawnPortalId);
 
     // Init camera
     ECS::Entity* camera = world_->create();
@@ -157,6 +226,26 @@ void Game::initWorld() {
             0.0f,
             1.0f
             );
+    auto camComponent = camera->get<CameraComponent>();
+    camComponent->snap = !spawnPortalId.empty();
+
+    // Pre-center on the spawn so even a frame rendered before the first fixed
+    // tick shows the player immediately.
+    if (auto* leadPlayer = world_->findFirst<PlayerComponent, AABBComponent, LeadCameraComponent>()) {
+        auto playerAABB = leadPlayer->get<AABBComponent>();
+        const float halfW = screenWidth_ / 2.0f;
+        const float halfH = screenHeight_ / 2.0f;
+        const float maxX = static_cast<float>(pMap_->getPixelWidth()) - halfW;
+        const float maxY = static_cast<float>(pMap_->getPixelHeight()) - halfH;
+        float targetX = playerAABB->getCenterX();
+        float targetY = playerAABB->top();
+        if (targetX < halfW) targetX = halfW;
+        else if (targetX > maxX) targetX = maxX;
+        if (targetY < halfH) targetY = halfH;
+        else if (targetY > maxY) targetY = maxY;
+        camComponent->camera.target = Vector2{targetX, targetY};
+    }
+
     cameraId_ = camera->getEntityId();
     Log::info("World init: camera id=%zu", cameraId_);
 
@@ -170,28 +259,69 @@ void Game::initWorld() {
     registerSystems();
 
     Log::info("World init: text entities");
-    initTextEntities();
+    initTextEntities(progress_.score, progress_.coins);
 
     Log::info("World init: music");
     startMusic();
     Log::info("World init complete");
 }
 
-void Game::initPlayers() {
+void Game::initPlayers(const std::string& spawnPortalId) {
     Vector2 spawnPositionP1 = pMap_->getSpawnPositionP1();
     Vector2 spawnPositionP2 = pMap_->getSpawnPositionP2();
+    const int playerH = (progress_.flame || progress_.super) ? GAME_TILE_SIZE * 2 : GAME_TILE_SIZE;
+
+    float px = spawnPositionP1.x * GAME_TILE_SIZE;
+    float py = spawnPositionP1.y * GAME_TILE_SIZE;
+    float boxHeight = static_cast<float>(GAME_TILE_SIZE);
+    bool arrivedAtPortal = false;
+
+    if (!spawnPortalId.empty()) {
+        bool foundPortal = false;
+        for (ECS::Entity* ent : world_->each<PortalComponent, AABBComponent>()) {
+            auto portal = ent->get<PortalComponent>();
+            if (portal->id != spawnPortalId) continue;
+            Rectangle arrival = computeArrivalPlayerRect(
+                    ent->get<AABBComponent>().get(),
+                    portal.get(),
+                    GAME_TILE_SIZE,
+                    playerH);
+            px = arrival.x;
+            py = arrival.y;
+            boxHeight = arrival.height;
+            arrivedAtPortal = true;
+            foundPortal = true;
+            break;
+        }
+        if (!foundPortal) {
+            Log::warn("Spawn portal '%s' not found in map; using default spawn",
+                      spawnPortalId.c_str());
+        }
+    }
+
+    if (progress_.flame || progress_.super) {
+        // Growing to super height keeps the default spawn's bottom edge fixed.
+        const float bottom = py + boxHeight;
+        boxHeight = static_cast<float>(GAME_TILE_SIZE * 2);
+        py = bottom - boxHeight;
+    }
 
     // First Player
     ECS::Entity* mario = world_->create();
-    mario->getEntityId();
     mario->assign<PlayerComponent>();
     mario->assign<AABBComponent>(
             Rectangle {
-                    spawnPositionP1.x * 32,
-                    spawnPositionP1.y * 32,
+                    px,
+                    py,
                     32,
-                    32});
-    mario->assign<TextureComponent>(MARIO_STAND);
+                    boxHeight});
+    TextureId standTexture = TextureId::MARIO_STAND;
+    if (progress_.flame) {
+        standTexture = TextureId::MARIO_FLAME_STAND;
+    } else if (progress_.super) {
+        standTexture = TextureId::SUPER_MARIO_STAND;
+    }
+    mario->assign<TextureComponent>(standTexture);
     mario->assign<LeadCameraComponent>();
     mario->assign<CommandComponent>(std::map<Command, int> {
                                             {JUMP, KEY_UP},
@@ -205,6 +335,15 @@ void Game::initPlayers() {
     mario->assign<SolidComponent>();
     mario->assign<KineticComponent>(0.0f, 0.0f);
     mario->assign<MarioComponent>();
+
+    if (progress_.flame) {
+        mario->assign<SuperFlameComponent>();
+    } else if (progress_.super) {
+        mario->assign<SuperComponent>();
+    }
+    if (arrivedAtPortal) {
+        mario->assign<PortalCooldownComponent>(PortalCooldownComponent{PortalSystem::COOLDOWN_TICKS});
+    }
 
     // Second Player
     if (secondPlayer) {
@@ -238,10 +377,10 @@ void Game::registerSystems() {
             pMap_->getPixelWidth(),
             pMap_->getPixelHeight()));
     world_->registerSystem(new PlayerSystem());
+    world_->registerSystem(new LiftSystem());
     world_->registerSystem(new EnemySystem());
     animationSystem_ = world_->registerSystem(new AnimationSystem());
     world_->registerSystem(new IdsMapSystem());
-    world_->registerSystem(new LiftSystem());
     world_->registerSystem(new PhysicSystem());
     world_->registerSystem(new TileSystem());
     world_->registerSystem(new PlayerLifecycleSystem());
@@ -279,9 +418,6 @@ void Game::handleInput() {
             }
         }
     }
-
-    // fixme: doesn't work properly
-    // if (IsKeyReleased(KEY_ENTER)) restartGame();
 }
 
 void Game::initIdsMap() {
@@ -325,18 +461,24 @@ void Game::render(float d) {
     textRenderer_->renderScoreTextComponents(world_);
 }
 
-void Game::initTextEntities() {
+void Game::initTextEntities(int scoreInit, int coinInit) {
+    auto toHud = [](int v) -> u_int16_t {
+        if (v <= 0) return 0;
+        if (v > 65535) return 65535;
+        return static_cast<u_int16_t>(v);
+    };
+
     auto coinCounterText = world_->create();
     coinCounterText->assign<TextComponent>(
             Text::Type::COIN_COUNTER,
             Vector2{20.0f, 20.0f},
-            0);
+            toHud(coinInit));
 
     auto scoreCounterText = world_->create();
     scoreCounterText->assign<TextComponent>(
             Text::Type::SCORE_COUNTER,
             Vector2{screenWidth_ - 175.f, 20.0f},
-            0);
+            toHud(scoreInit));
 
     auto timerText = world_->create();
     timerText->assign<TextComponent>(
@@ -352,14 +494,47 @@ void Game::startMusic() {
 }
 
 void Game::updateMusicStream() {
-    UpdateMusicStream(soundSystem_->getCurrentMusic());
+    if (soundSystem_ && IsMusicValid(soundSystem_->getCurrentMusic())) {
+        UpdateMusicStream(soundSystem_->getCurrentMusic());
+    }
 }
 
-void Game::restartGame() {
-    Log::info("Restart requested");
-    auto player = world_->findFirst<PlayerComponent>();
-    if (!player) {
-        run = false;
-        restart = true;
+void Game::pollTransitionRequest() {
+    if (!world_ || transition_.isActive()) return;
+    ECS::Entity* ent = world_->findFirst<TransitionRequestComponent>();
+    if (!ent) return;
+
+    TransitionRequestComponent req = ent->get<TransitionRequestComponent>().get();
+    world_->destroy(ent);
+
+    LevelTransitionRequest lr;
+    if (req.restartCurrentMap) {
+        lr.mapPath = currentMapPath_;
+        lr.portalId = "";
+        lr.restartCurrent = true;
+    } else {
+        lr.mapPath = req.targetMapPath;
+        lr.portalId = req.targetPortalId;
+        lr.restartCurrent = false;
     }
+    transition_.request(lr);
+    Log::info("Transition requested: targetMap=%s portal=%s restart=%d",
+              lr.mapPath.c_str(), lr.portalId.c_str(), lr.restartCurrent ? 1 : 0);
+}
+
+void Game::captureProgressFromWorld(bool includePower) {
+    if (!world_) return;
+
+    for (ECS::Entity* ent : world_->each<TextComponent>()) {
+        auto tc = ent->get<TextComponent>();
+        if (tc->type == Text::Type::COIN_COUNTER) {
+            progress_.coins = tc->getValue();
+        } else if (tc->type == Text::Type::SCORE_COUNTER) {
+            progress_.score = tc->getValue();
+        }
+    }
+
+    ECS::Entity* player = world_->findFirst<PlayerComponent>();
+    progress_.flame = includePower && player && player->has<SuperFlameComponent>();
+    progress_.super = includePower && player && !progress_.flame && player->has<SuperComponent>();
 }

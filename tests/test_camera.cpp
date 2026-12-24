@@ -116,4 +116,51 @@ TEST(CameraSystemTest, DefreezesCloseFrozenEnemiesAndFreezesDistantCannons) {
     EXPECT_FALSE(closeCannon->has<FrozenComponent>());
 }
 
+TEST(CameraSystemTest, SnapJumpsBackwardsAndVerticallyWithoutPan) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = scope.world->create();
+    cameraEntity->assign<CameraComponent>(
+            Vector2{3000.0f, 400.0f},
+            Vector2{352.0f, 208.0f},
+            0.0f,
+            1.0f);
+    scope.world->registerSystem(new CameraSystem(kScreenW, kScreenH, 4000, 960));
+
+    ECS::Entity* player = addLeadPlayer(scope.world, 1536.0f, 544.0f);
+    auto camera = cameraEntity->get<CameraComponent>();
+    camera->snap = true;
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1552.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 544.0f);
+    EXPECT_FALSE(camera->snap);
+
+    auto aabb = player->get<AABBComponent>();
+    aabb->setLeft(1500.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1552.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 544.0f);
+    EXPECT_FALSE(camera->snap);
+}
+
+TEST(CameraSystemTest, SnapClampsToMapBounds) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = scope.world->create();
+    cameraEntity->assign<CameraComponent>(
+            Vector2{3000.0f, 400.0f},
+            Vector2{352.0f, 208.0f},
+            0.0f,
+            1.0f);
+    scope.world->registerSystem(new CameraSystem(kScreenW, kScreenH, 4000, 960));
+
+    addLeadPlayer(scope.world, 10.0f, 0.0f);
+    auto camera = cameraEntity->get<CameraComponent>();
+    camera->snap = true;
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 352.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 208.0f);
+    EXPECT_FALSE(camera->snap);
+}
+
 } // namespace

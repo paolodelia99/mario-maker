@@ -45,6 +45,28 @@ void CameraSystem::followLeadPlayer(World *world) {
     if (leadPlayer) {
         AABBComponent playerAABB = leadPlayer->get<AABBComponent>().get();
 
+        auto clampTarget = [this]() {
+            if (pCamera_->camera.target.x < screenWidth_ / 2) {
+                pCamera_->camera.target.x = screenWidth_ / 2;
+            } else if (pCamera_->camera.target.x > mapWidth_ - screenWidth_ / 2) {
+                pCamera_->camera.target.x = mapWidth_ - screenWidth_ / 2;
+            }
+
+            if (pCamera_->camera.target.y < screenHeight_ / 2) {
+                pCamera_->camera.target.y = screenHeight_ / 2;
+            } else if (pCamera_->camera.target.y > mapHeight_ - screenHeight_ / 2) {
+                pCamera_->camera.target.y = mapHeight_ - screenHeight_ / 2;
+            }
+        };
+
+        if (pCamera_->snap) {
+            pCamera_->camera.target.x = playerAABB.getCenterX();
+            pCamera_->camera.target.y = playerAABB.top();
+            clampTarget();
+            pCamera_->snap = false;
+            return;
+        }
+
         if (playerAABB.right() >= pCamera_->camera.target.x) {
             pCamera_->camera.target.x = playerAABB.right();
         }
@@ -56,17 +78,7 @@ void CameraSystem::followLeadPlayer(World *world) {
         pCamera_->camera.target.y = playerAABB.top();
 
         // Check if the camera doesn't exist the map
-        if (pCamera_->camera.target.x < screenWidth_ / 2) {
-            pCamera_->camera.target.x = screenWidth_ / 2;
-        } else if (pCamera_->camera.target.x > mapWidth_ - screenWidth_ / 2) {
-            pCamera_->camera.target.x = mapWidth_ - screenWidth_ / 2;
-        }
-
-        if (pCamera_->camera.target.y < screenHeight_ / 2) {
-            pCamera_->camera.target.y = screenHeight_ / 2;
-        } else if (pCamera_->camera.target.y > mapHeight_ - screenHeight_ / 2) {
-            pCamera_->camera.target.y = mapHeight_ - screenHeight_ / 2;
-        }
+        clampTarget();
     }
 }
 
