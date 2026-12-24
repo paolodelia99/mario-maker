@@ -31,6 +31,8 @@ Also importable as a library: `from play_game import GameSession, ensure_xvfb`.
 """
 
 import argparse
+import contextlib
+import fcntl
 import os
 import re
 import shutil
@@ -105,51 +107,107 @@ def _run(cmd, display, lib_dirs=(), **kw):
                           capture_output=True, text=True, **kw)
 
 
+def _display_live(display, tools, lib_dirs=()):
+    """Return True if an X server is already accepting connections on display."""
+    return subprocess.run([tools["xdotool"], "getdisplaygeometry"],
+                          env=make_env(display, lib_dirs=lib_dirs),
+                          capture_output=True).returncode == 0
+
+
+def _display_has_owner(display, tools, lib_dirs=()):
+    """Check X11 socket/lock files and liveness before claiming an auto-picked display."""
+    num = display.lstrip(":")
+    return (os.path.exists(f"/tmp/.X11-unix/X{num}")
+            or os.path.exists(f"/tmp/.X{num}-lock")
+            or _display_live(display, tools, lib_dirs))
+
+
+@contextlib.contextmanager
+def _display_pick_lock():
+    """Serialize auto display picks across concurrent sessions, even with different base_dirs."""
+    path = os.path.join(tempfile.gettempdir(), "mario-maker-xvfb-pick.lock")
+    try:
+        lock = open(path, "a+")
+    except OSError:
+        # Lock file unavailable: socket/lock checks and startup retries still guard races.
+        yield
+        return
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError:
+            pass
+        try:
+            yield
+        finally:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            except OSError:
+                pass
+
+
 def find_free_display(low=90, high=150):
-    """Pick an X display number with no existing socket so concurrent sessions never collide."""
+    """Pick an X display number with no existing socket or lock file."""
     for n in range(low, high + 1):
-        if not os.path.exists(f"/tmp/.X11-unix/X{n}"):
+        if not (os.path.exists(f"/tmp/.X11-unix/X{n}") or os.path.exists(f"/tmp/.X{n}-lock")):
             return f":{n}"
     raise RuntimeError("No free X display number in range")
 
 
 def ensure_xvfb(display=None, base_dir=None, tool_root=None):
-    """Start a private Xvfb (or reuse an already-live private display). Returns (display, proc_or_None).
+    """Start a private Xvfb, or reuse an explicitly requested live display.
 
-    Never touches DISPLAY=:0; a reused Xvfb is returned with proc=None so the caller
-    must not kill it.
+    Returns (display, proc_or_None). Auto-picked displays are never reused, so two
+    concurrent agents cannot share an Xvfb or inject keys into each other's windows.
+    A reused Xvfb is returned with proc=None so the caller must not kill it.
+    Never touches DISPLAY=:0.
     """
     tools, lib_dirs = discover_tools(tool_root)
-    display = display or find_free_display()
-    if display.split(".", 1)[0] == ":0":
-        raise RuntimeError("Refusing to inject into live DISPLAY=:0; use an auto-picked private display")
     base_dir = get_base_dir(base_dir)
     os.makedirs(base_dir, exist_ok=True)
-    probe_env = make_env(display, lib_dirs=lib_dirs)
-    if subprocess.run([tools["xdotool"], "getdisplaygeometry"], env=probe_env,
-                      capture_output=True).returncode == 0:
-        return display, None  # already running; caller must NOT kill it
+    explicit = display is not None
 
-    log_path = os.path.join(base_dir, f"xvfb-{display.lstrip(':')}-{os.getpid()}.log")
-    log = open(log_path, "w")
-    try:
-        proc = subprocess.Popen(
-            [tools["Xvfb"], display, "-screen", "0", "1280x1024x24", "-nolisten", "tcp"],
-            env=probe_env, stdout=log, stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        for _ in range(50):
-            time.sleep(0.1)
-            if proc.poll() is not None:
-                raise RuntimeError(f"Xvfb exited early; see {log_path}")
-            if subprocess.run([tools["xdotool"], "getdisplaygeometry"], env=probe_env,
-                              capture_output=True).returncode == 0:
-                return display, proc
-        proc.kill()
-        proc.wait()
-        raise RuntimeError("Xvfb did not become ready in time")
-    finally:
-        log.close()
+    if explicit:
+        if display.split(".", 1)[0] == ":0":
+            raise RuntimeError("Refusing to inject into live DISPLAY=:0; use an auto-picked private display")
+        if _display_live(display, tools, lib_dirs):
+            return display, None  # explicitly reused; caller must NOT kill it
+
+    with _display_pick_lock():
+        for _ in range(8):
+            pick = display if explicit else find_free_display()
+            if pick.split(".", 1)[0] == ":0":
+                raise RuntimeError("Refusing to inject into live DISPLAY=:0; use an auto-picked private display")
+            if explicit:
+                if _display_live(pick, tools, lib_dirs):
+                    return pick, None  # became live between checks; caller must NOT kill it
+            elif _display_has_owner(pick, tools, lib_dirs):
+                continue  # another session claimed this candidate; try the next one
+
+            log_path = os.path.join(base_dir, f"xvfb-{pick.lstrip(':')}-{os.getpid()}.log")
+            log = open(log_path, "w")
+            try:
+                proc = subprocess.Popen(
+                    [tools["Xvfb"], pick, "-screen", "0", "1280x1024x24", "-nolisten", "tcp"],
+                    env=make_env(pick, lib_dirs=lib_dirs), stdout=log, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+                for _ in range(50):
+                    time.sleep(0.1)
+                    if proc.poll() is not None:
+                        if not explicit:
+                            break  # lost the race to another Xvfb; retry next display
+                        raise RuntimeError(f"Xvfb exited early; see {log_path}")
+                    if _display_live(pick, tools, lib_dirs):
+                        return pick, proc
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                if explicit:
+                    raise RuntimeError("Xvfb did not become ready in time")
+            finally:
+                log.close()
+    raise RuntimeError("Could not start a private Xvfb after 8 display candidates")
 
 
 class GameSession:
@@ -185,9 +243,13 @@ class GameSession:
             # Map names like 'map_1.tmx' resolve via ../assets/maps/<name>; absolute paths pass through.
             map_arg = (map_name if os.path.isabs(map_name)
                        else f"../assets/maps/{map_name}")
+            # MARIO_MAKER_LOG=1 mirrors the session debug log to stderr so it survives
+            # deletion of session_dir (and captures Raylib/audio warnings) in game-session.log.
             self.proc = subprocess.Popen(
                 [self.binary, map_arg],
-                cwd=run_dir, env=make_env(self.display, lib_dirs=self.lib_dirs),
+                cwd=run_dir,
+                env=make_env(self.display, extra={"MARIO_MAKER_LOG": "1"},
+                             lib_dirs=self.lib_dirs),
                 stdout=self.log_file, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
@@ -195,10 +257,20 @@ class GameSession:
             while time.time() < deadline:
                 if self.proc.poll() is not None:
                     raise RuntimeError(f"game exited early with code {self.proc.returncode}")
-                res = self._xd("search", "--name", "Mario Maker")
+                res = self._xd("search", "--all", "--pid", str(self.proc.pid),
+                               "--name", "Mario Maker")
                 ids = [x for x in res.stdout.split() if x.strip()]
                 if ids:
                     self.wid = ids[0]
+                    break
+                # Fallback if --pid is unsupported by the X server: only accept a
+                # window whose _NET_WM_PID matches our own game process.
+                res = self._xd("search", "--name", "Mario Maker")
+                for wid in res.stdout.split():
+                    if self._xd("getwindowpid", wid).stdout.strip() == str(self.proc.pid):
+                        self.wid = wid
+                        break
+                if self.wid:
                     break
                 time.sleep(0.25)
             if not self.wid:
@@ -214,15 +286,15 @@ class GameSession:
         return _run([self.tools["xdotool"], *args], self.display, lib_dirs=self.lib_dirs)
 
     def press(self, key, hold_ms=120):
-        """Tap a key with a real hold so Raylib's per-frame IsKeyReleased/Down sees it."""
-        self._xd("windowfocus", self.wid)
+        """Tap a key with a real hold (60 ms floor) so Raylib's per-frame checks see it."""
+        self._xd("windowfocus", "--sync", self.wid)
         self._xd("keydown", key)
         time.sleep(max(hold_ms, 60) / 1000.0)
         self._xd("keyup", key)
         time.sleep(0.15)
 
     def keydown(self, key):
-        self._xd("windowfocus", self.wid)
+        self._xd("windowfocus", "--sync", self.wid)
         self._xd("keydown", key)
 
     def keyup(self, key):
@@ -260,6 +332,7 @@ class GameSession:
                 self.shot(parts[1])
             elif verb == "quit":
                 self.quit()
+                return
             else:
                 raise ValueError(f"Unknown action verb: {raw!r}")
 
@@ -318,7 +391,7 @@ def main():
     ap.add_argument("--map", default="map_1.tmx", help="Map filename in assets/maps (default map_1.tmx) or absolute .tmx path")
     ap.add_argument("--binary", default=None, help="Path to mario_maker binary (or set MM_BINARY; default <repo>/build/mario_maker)")
     ap.add_argument("--out", default=None, help="Directory for screenshots and game log (default: base-dir)")
-    ap.add_argument("--display", default=None, help="X display like :98 (default: auto-pick a free private display)")
+    ap.add_argument("--display", default=None, help="X display like :98 (reuse if already live; default: auto-pick a free private display)")
     ap.add_argument("--actions", default=None, help="Custom action script (see run_actions)")
     ap.add_argument("--base-dir", default=None, help="Root for per-session workdirs and Xvfb logs (or set MM_BASE_DIR; default /tmp/mario-maker-play)")
     ap.add_argument("--tool-root", default=None, help="Directory containing usr/bin and usr/lib for Xvfb/xdotool (or set MM_TOOL_ROOT)")
@@ -347,10 +420,11 @@ def main():
                 s.wait(0.9)
                 s.shot("05-landed.png")
             # Release any keys that were left held by custom 'down' actions before ESC.
-            for k in ("Right", "Left", "Up", "Down", "LeftShift", "z", "Return"):
-                s.keyup(k)
+            if s.proc is not None and s.proc.poll() is None:
+                for k in ("Right", "Left", "Up", "Down", "LeftShift", "z", "Return"):
+                    s.keyup(k)
         print(f"Screenshots saved in {os.path.abspath(args.out or get_base_dir(args.base_dir))}")
-    except (RuntimeError, OSError) as exc:
+    except (RuntimeError, OSError, ValueError, IndexError, subprocess.CalledProcessError) as exc:
         ap.error(str(exc))
 
 

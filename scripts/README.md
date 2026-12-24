@@ -58,13 +58,22 @@ compare -metric AE -fuzz 2% /tmp/mm-probe-1/02-spawn.png /tmp/mm-probe-1/03-righ
 ```
 
 Screenshots are exact **704x416** game frames (`import -window <wid>`) saved under `--out`,
-alongside `game-session.log`. PNGs can also be viewed directly with the `Read` tool.
+alongside `game-session.log`. The driver launches the game with `MARIO_MAKER_LOG=1`, so
+`game-session.log` is the complete session debug log mirrored to stderr (session header,
+map load, atlas and static-cache counts, 5 s heartbeats, exit summary, plus Raylib/audio
+warnings); it is not an empty stdout capture. PNGs can also be viewed directly with the
+`Read` tool.
+
+Displays are isolated by default: `--display` omitted auto-picks a free private display
+(never reusing an existing X server, never touching live `DISPLAY=:0`) and window discovery
+is scoped to the game's PID. Supplying `--display :NN` explicitly reuses that display if it
+is already live, without killing the existing Xvfb on exit.
 
 Action grammar (`--actions`, separated by `;` or newlines):
 
 | Verb | Meaning |
 |---|---|
-| `press KEY [hold_ms]` | keydown, sleep (default 120 ms), keyup, settle 150 ms |
+| `press KEY [hold_ms]` | keydown, sleep `max(hold_ms, 60)` ms (default 120 ms; 60 ms floor), keyup, settle 150 ms |
 | `down KEY` / `up KEY` | hold/release a key explicitly (combine Shift+Right, etc.) |
 | `wait SECONDS` | sleep |
 | `shot FILE.png` | save window capture into `--out` (or absolute path) |
