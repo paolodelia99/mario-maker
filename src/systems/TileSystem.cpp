@@ -37,6 +37,7 @@ void TileSystem::createCoin(World* world, Entity* ent) {
                     GAME_TILE_SIZE,
             });
     coin->assign<GravityComponent>();
+    coin->assign<SolidComponent>();
 
     coin->assign<ObjectComponent>(Object::Type::COIN);
     coin->assign<TextureComponent>(TextureId::COIN_1);

@@ -26,6 +26,7 @@ set(TEST_SOURCES
     test_physic.cpp
     test_game_map.cpp
     test_enemy_kill.cpp
+    test_tiles.cpp
 )
 
 add_executable(mario_maker_tests ${TEST_SOURCES} ${LOGIC_SYSTEM_SOURCES})
