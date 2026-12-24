@@ -58,8 +58,9 @@ void EnemySystem::killEnemyWithFireball(Entity *enemy) {
     World* world = enemy->getWorld();
     auto enemyComponent = enemy->get<EnemyComponent>();
     auto aabb = enemy->get<AABBComponent>();
+    Rectangle collisionBox = aabb->collisionBox_;
     Vector2 scorePosition = Vector2{aabb->left() + GAME_TILE_SIZE / 2, aabb->top() - GAME_TILE_SIZE};
-    Enemy::Type type = enemy->get<EnemyComponent>()->type_;
+    Enemy::Type type = enemyComponent->type_;
     float xVelocity = enemy->has<LeftCollisionComponent>() ? 2.0f : -2.0f;
     ComponentHandle<TextureComponent> textureComponent;
     bool wasBig = enemyComponent->isBig;
@@ -80,8 +81,8 @@ void EnemySystem::killEnemyWithFireball(Entity *enemy) {
                      TextureId::G_TURLE_SHELL_STAND_1 : TextureId::R_TURLE_SHELL_STAND_1);
              textureComponent->h = GAME_TILE_SIZE;
              textureComponent->w = GAME_TILE_SIZE;
-             aabb->collisionBox_.width = GAME_TILE_SIZE;
-             aabb->collisionBox_.height = GAME_TILE_SIZE;
+             collisionBox.width = GAME_TILE_SIZE;
+             collisionBox.height = GAME_TILE_SIZE;
             break;
         case Enemy::GREEN_TURTLE_SHELL:
         case Enemy::RED_TURTLE_SHELL:
@@ -101,12 +102,14 @@ void EnemySystem::killEnemyWithFireball(Entity *enemy) {
             break;
     }
 
-    enemy->assign<EnemyComponent>(enemyComponent->type_);
+    if (!textureComponent) return;
+
+    enemy->assign<EnemyComponent>(type);
     enemy->get<EnemyComponent>()->isBig = wasBig;
     enemy->assign<TileComponent>();
     textureComponent->flipV = true;
-    enemy->assign<AABBComponent>(aabb->collisionBox_);
-    enemy->get<TextureComponent>()->setDimensions(aabb->collisionBox_.width, aabb->collisionBox_.height);
+    enemy->assign<AABBComponent>(collisionBox);
+    enemy->get<TextureComponent>()->setDimensions(collisionBox.width, collisionBox.height);
     enemy->assign<GravityComponent>();
     enemy->assign<OverTileComponent>();
     enemy->assign<KineticComponent>(xVelocity, -1.5f, 0.0f, -0.50f);
@@ -120,14 +123,16 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
     Rectangle collisionRec = aabb->collisionBox_;
     Vector2 scorePosition = Vector2{aabb->left()  + GAME_TILE_SIZE / 2, aabb->top() - GAME_TILE_SIZE};
     auto kinetic = enemy->get<KineticComponent>();
-    Enemy::Type type = enemy->get<EnemyComponent>()->type_;
+    Enemy::Type type = enemyComponent->type_;
     bool wasBig = enemyComponent->isBig;
+    float prevSpeedX = kinetic ? kinetic->speedX_ : 0.0f;
+    float prevSpeedY = kinetic ? kinetic->speedY_ : 0.0f;
 
     switch (type) {
         case Enemy::GOOMBA:
         case Enemy::GOOMBRAT:
             enemy->removeAll();
-            enemy->assign<EnemyComponent>(enemyComponent->type_);
+            enemy->assign<EnemyComponent>(type);
             enemy->get<EnemyComponent>()->isBig = wasBig;
             enemy->assign<TileComponent>();
             enemy->assign<TextureComponent>(type == Enemy::GOOMBA ? TextureId::GOOMBA_DEAD : TextureId::GOOMBRAT_DEAD);
@@ -147,7 +152,7 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
             enemy->assign<SolidComponent>();
             enemy->assign<GravityComponent>();
             enemy->assign<TextureComponent>(TextureId::G_TURLE_SHELL_STAND_1);
-            enemy->assign<KineticComponent>(kinetic->speedX_, kinetic->speedY_);
+            enemy->assign<KineticComponent>(prevSpeedX, prevSpeedY);
             enemy->assign<AABBComponent>(Rectangle{
                     collisionRec.x,
                     collisionRec.y + GAME_TILE_SIZE / 2,
