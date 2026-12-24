@@ -8,6 +8,10 @@ set(LOGIC_SYSTEM_SOURCES
     ${CMAKE_SOURCE_DIR}/src/systems/ScoreSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/CameraSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/PhysicSystem.cpp
+    ${CMAKE_SOURCE_DIR}/src/Log.cpp
+    ${CMAKE_SOURCE_DIR}/src/GameMap.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/TileSystem.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/EnemySystem.cpp
 )
 
 set(TEST_SOURCES
