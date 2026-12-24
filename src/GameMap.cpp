@@ -130,7 +130,7 @@ std::set<unsigned int> GameMap::loadLayers(const std::vector<tmx::Layer::Ptr>& l
                 {
                     unsigned int value = tiles.at(i + j * width_).ID;
                     mapToLoad[i][j] = value;
-                    usedTilesSet.insert(value);
+                    if (value != 0) usedTilesSet.insert(value);
                 }
             }
         }
@@ -141,31 +141,44 @@ std::set<unsigned int> GameMap::loadLayers(const std::vector<tmx::Layer::Ptr>& l
 
 Texture2D GameMap::getTexture(const std::string& path, tmx::Vector2u tilePosition, tmx::Vector2u tileSize) {
     Image image = LoadImage(path.c_str());
+    if (!IsImageValid(image) || image.width <= 0 || image.height <= 0) {
+        UnloadImage(image);
+        throw std::runtime_error("Invalid map tile image");
+    }
+
     ImageCrop(&image, (Rectangle){
-        static_cast<float>(tilePosition.x - 16.f),
+        static_cast<float>(tilePosition.x),
         static_cast<float>(tilePosition.y),
         static_cast<float>(tileSize.x),
         static_cast<float>(tileSize.y)});
     ImageResize(&image, 32, 32);
+    if (!IsImageValid(image) || image.width <= 0 || image.height <= 0) {
+        UnloadImage(image);
+        throw std::runtime_error("Invalid map tile image");
+    }
 
     Texture2D texture2D = LoadTextureFromImage(image);
     UnloadImage(image);
+    if (!IsTextureValid(texture2D)) {
+        throw std::runtime_error("Invalid map tile texture");
+    }
 
     return texture2D;
 }
 
 void GameMap::loadMapTiles(std::vector<tmx::Tileset> &tileset, const std::set<unsigned int>& usedTiles) {
+    const unsigned int firstGID = tileset.at(0).getFirstGID();
     const auto& tiles = tileset.at(0).getTiles();
     for(const auto& tile : tiles)
     {
-        if (usedTiles.count(tile.ID))
-        {
-            Texture2D texture2D = getTexture(tile.imagePath, tile.imagePosition, tile.imageSize);
-            TileTexture_ entry{};
-            entry.texture = texture2D;
-            entry.id = tile.ID;
-            mapTextureTable_.insert_or_assign(tile.ID, entry);
-        }
+        const unsigned int gid = static_cast<unsigned int>(tile.ID) + firstGID;
+        if (!usedTiles.count(gid)) continue;
+
+        Texture2D texture2D = getTexture(tile.imagePath, tile.imagePosition, tile.imageSize);
+        TileTexture_ entry{};
+        entry.texture = texture2D;
+        entry.id = gid;
+        mapTextureTable_.insert_or_assign(gid, entry);
     }
 }
 
