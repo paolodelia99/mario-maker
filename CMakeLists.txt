@@ -48,3 +48,8 @@ include_directories(
         ${TMXLITE_INCLUDE_DIR})
 
 target_link_libraries(mario_maker raylib ${TMXLITE_LIBRARIES})
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
