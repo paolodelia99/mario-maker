@@ -98,3 +98,33 @@ assignment in `CMakeLists.txt`, e.g. `if(NOT DEFINED CMAKE_CXX_STANDARD)`.
   A clean machine needs tmxlite installed system-wide (or the same
   `-DTMXLITE_*` overrides) before configuring.
 - The binary was not launched as part of these compile checks.
+
+## 2026-12-24 — Final configuration: pinned Raylib 6.2 and C++17
+
+`CMakeLists.txt` now requires CMake >= 3.22, sets `CMAKE_CXX_STANDARD 17` with
+`CMAKE_CXX_STANDARD_REQUIRED ON`, and pins Raylib to `6.2` in both
+`find_package(raylib 6.2 QUIET)` and the `FetchContent` tag archive
+(`https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz`). C++17 is
+needed for `std::filesystem` in the session log, and Raylib 6.2 provides
+`IsTextureValid` / `IsRenderTextureValid` used by the atlas and static cache
+code.
+
+Configured and built from a fresh directory (same GCC 16.2.1 / CMake 4.5.1
+environment and `/tmp/mm-deps` tmxlite 1.4.5 prefix as above):
+
+```bash
+rm -rf /tmp/mm-build-raylib62
+cmake -S . -B /tmp/mm-build-raylib62 -DCMAKE_BUILD_TYPE=Debug \
+  -DTMXLITE_INCLUDE_DIR=/tmp/mm-deps/include \
+  -DTMXLITE_LIBRARIES=/tmp/mm-deps/lib/libtmxlite.so
+cmake --build /tmp/mm-build-raylib62 -j"$(nproc)"
+```
+
+Result: configure succeeded, `FetchContent` downloaded and built Raylib 6.2,
+`CMakeFiles/mario_maker.dir/flags.make` contains `-g -std=gnu++17`, and the
+fetched `_deps/raylib-src/src/raylib.h` defines `RAYLIB_VERSION "6.2"`.
+Build exited 0 with **0 warnings and 0 errors**, producing
+`/tmp/mm-build-raylib62/mario_maker` (13 MB debug build); this held both at the
+CMake pin and after the atlas renderer, chunked map caches, and `Log.cpp` were
+added. Note that `grep -m1 RAYLIB_VERSION` matches `RAYLIB_VERSION_MAJOR 6`
+first; use `grep -F '#define RAYLIB_VERSION  "6.2"'` to check the pinned string.
