@@ -137,61 +137,41 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
     int skippedDynamic = 0;
     int skippedInvalid = 0;
 
-    for (const Chunk& chunk : backgroundChunks_) {
-        BeginTextureMode(chunk.target);
-        ClearBackground(BLANK);
-        for (int i = chunk.tileX; i < std::min(chunk.tileX + CHUNK_TILES, map_.getWidth()); ++i) {
-            for (int j = chunk.tileY; j < std::min(chunk.tileY + CHUNK_TILES, map_.getHeight()); ++j) {
-                unsigned int id = backgroundLayer[i][j];
-                if (id != 0) {
-                    DrawTexture(map_.getTexture(id),
-                                (i - chunk.tileX) * GAME_TILE_SIZE,
-                                (j - chunk.tileY) * GAME_TILE_SIZE,
-                                WHITE);
-                    ++bakedBackground;
-                }
-            }
+    bakeChunks(backgroundChunks_, [&](int i, int j, int dstX, int dstY) {
+        unsigned int id = backgroundLayer[i][j];
+        if (id == 0) return;
+
+        DrawTexture(map_.getTexture(id), dstX, dstY, WHITE);
+        ++bakedBackground;
+    });
+
+    bakeChunks(graphicsChunks_, [&](int i, int j, int dstX, int dstY) {
+        unsigned int id = graphicsLayer[i][j];
+        if (id == 0) return;
+
+        int entId = idsMap->get(i, j);
+        if (entId < 0) {
+            ++skippedInvalid;
+            return;
         }
-        EndTextureMode();
-    }
 
-    for (const Chunk& chunk : graphicsChunks_) {
-        BeginTextureMode(chunk.target);
-        ClearBackground(BLANK);
-        for (int i = chunk.tileX; i < std::min(chunk.tileX + CHUNK_TILES, map_.getWidth()); ++i) {
-            for (int j = chunk.tileY; j < std::min(chunk.tileY + CHUNK_TILES, map_.getHeight()); ++j) {
-                unsigned int id = graphicsLayer[i][j];
-                if (id == 0) continue;
-
-                int entId = idsMap->get(i, j);
-                if (entId < 0) {
-                    ++skippedInvalid;
-                    continue;
-                }
-
-                auto ent = world->getById(entId);
-                if (!ent) {
-                    ++skippedInvalid;
-                    continue;
-                }
-                if (!ent->has<AABBComponent, SolidComponent, TileComponent>()) {
-                    ++skippedInvalid;
-                    continue;
-                }
-                if (ent->has<TextureComponent>()) {
-                    ++skippedDynamic;
-                    continue;
-                }
-
-                DrawTexture(map_.getTexture(id),
-                            (i - chunk.tileX) * GAME_TILE_SIZE,
-                            (j - chunk.tileY) * GAME_TILE_SIZE,
-                            WHITE);
-                ++bakedGraphics;
-            }
+        auto ent = world->getById(entId);
+        if (!ent) {
+            ++skippedInvalid;
+            return;
         }
-        EndTextureMode();
-    }
+        if (!ent->has<AABBComponent, SolidComponent, TileComponent>()) {
+            ++skippedInvalid;
+            return;
+        }
+        if (ent->has<TextureComponent>()) {
+            ++skippedDynamic;
+            return;
+        }
+
+        DrawTexture(map_.getTexture(id), dstX, dstY, WHITE);
+        ++bakedGraphics;
+    });
 
     Log::info("Static caches built: chunks=%d (%dx%d) backgroundTiles=%d staticGraphicsTiles=%d skippedDynamicTiles=%d skippedInvalidTiles=%d",
               chunkCountX * chunkCountY, chunkCountX, chunkCountY,
