@@ -14,8 +14,6 @@ public:
 
     explicit ObjectRenderer(const char* filepath);
 
-    ~ObjectRenderer();
-
     void render(ECS::World* world);
 
 };

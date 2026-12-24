@@ -1,14 +1,15 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.22)
 project(mario_maker)
 
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 SET(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/modules")
 
 # Setting Raylib
 
 # Set this to the minimal version you want to support
-find_package(raylib 3.5.0 QUIET) # Let CMake search for a raylib-config.cmake
+find_package(raylib 6.2 QUIET) # Let CMake search for a raylib-config.cmake
 find_package(TMXLITE REQUIRED)
 
 # You could change the QUIET above to REQUIRED and remove this if() clause
@@ -18,7 +19,7 @@ if (NOT raylib_FOUND) # If there's none, fetch and build raylib
 
     FetchContent_Declare(
             raylib
-            URL https://github.com/raysan5/raylib/archive/master.tar.gz
+            URL https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
     )
 
     FetchContent_GetProperties(raylib)

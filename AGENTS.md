@@ -6,9 +6,9 @@ single source of truth; `CLAUDE.md` imports this file. Edit this file, not
 
 ## Project overview
 
-Mario Maker clone built without a game engine: C++14, Raylib (window, input,
-audio, 2D drawing), tmxlite for Tiled `.tmx` maps, and the header-only
-redxdev/ECS (`include/ECS.h`). ~7.8k LOC. A headless GoogleTest suite covers
+Mario Maker clone built without a game engine: C++17, Raylib 6.2 (window,
+input, audio, 2D drawing), tmxlite for Tiled `.tmx` maps, and the header-only
+redxdev/ECS (`include/ECS.h`). ~8.1k LOC. A headless GoogleTest suite covers
 ECS, core components, and logic systems; there are still no graphics or render
 tests, so verify rendering and gameplay changes by building and running the
 game.
@@ -17,16 +17,17 @@ game.
 
 Prerequisites:
 
-- CMake >= 3.16 and a C++14 compiler
+- CMake >= 3.22 and a C++17 compiler (`CMAKE_CXX_STANDARD 17`,
+  `CMAKE_CXX_STANDARD_REQUIRED ON`)
 - GoogleTest (e.g. 1.18 / system `/usr/lib/cmake/GTest`) for the default
   configure: `include(CTest)` sets `BUILD_TESTING` to `ON`, so
   `tests/CMakeLists.txt` runs `find_package(GTest REQUIRED)` by default. The
-  game itself only needs CMake, a C++14 compiler, tmxlite, and Raylib.
+  game itself only needs CMake, a C++17 compiler, tmxlite, and Raylib.
 - tmxlite installed system-wide (`find_package(TMXLITE REQUIRED)` via
   `cmake/modules/FindTMXLITE.cmake`; pass `-DTMXLITE_INCLUDE_DIR=...` and
   `-DTMXLITE_LIBRARIES=...` if it is not in a standard path)
-- Raylib >= 3.5.0, or network access: CMake fetches and builds Raylib via
-  `FetchContent` when it is not found locally
+- Raylib 6.2 (`find_package(raylib 6.2 QUIET)`), or network access: CMake
+  fetches the pinned `6.2` tag via `FetchContent` when it is not found locally
 
 Because `include(CTest)` defaults `BUILD_TESTING` to `ON`, a plain configure
 also configures the tests and requires GoogleTest. For a game-only build pass
@@ -63,9 +64,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 Run a single test with `ctest --test-dir build -R <regex>` or
-`./build/tests/mario_maker_tests --gtest_filter=...`. The test target compiles
-as C++17 (the game stays C++14), runs headless and independent of the working
-directory, and never calls `InitWindow`, `InitAudioDevice`, `LoadTexture`,
+`./build/tests/mario_maker_tests --gtest_filter=...`. Both the game and the test target compile
+as C++17; the tests run headless and independent of the working
+directory, and never call `InitWindow`, `InitAudioDevice`, `LoadTexture`,
 `LoadSound`, or `LoadMusicStream`.
 
 Notes:
@@ -98,6 +99,13 @@ Out of scope:
 - `PlayerSystem` / `EnemySystem` AI and gameplay rules
 - `GameMap` map/tileset loading
 - Renderers, audio, `Game`, and `Menu`
+
+## Useful scripts
+
+Agent utility scripts are indexed in [`scripts/README.md`](scripts/README.md). Use
+[`scripts/play_game.py`](scripts/play_game.py) for headless gameplay verification and
+screenshots through a private Xvfb (no desktop input); see `scripts/README.md` for
+prerequisites, action grammar, and timing rules.
 
 ## Commit policy (required)
 
@@ -224,32 +232,88 @@ Assisted-by: <harness>:<model>
 ### Rendering and assets
 
 - Renderers live in `include/renderers/` and `src/renderers/`. Base `Renderer`
-  loads all textures once in its constructor, mapping `TextureId` to a hardcoded
-  atlas `Rectangle` and to a `Texture2D`. There is no JSON/atlas metadata: each
-  renderer defines its own atlas rects in its constructor, and a `TextureId`
-  missing from a renderer is silently skipped.
-- Source pixels are 16 px; normally drawn at 32 px (2x), with Mega forms at 4x.
-  Negative source width/height flips the sprite.
-- Draw order in `Game::render`: background -> all `TextureComponent + AABB`
-  entities -> tile collision rects -> under-tile enemies -> objects -> map
-  graphics/other tile entities -> over-tile enemies -> world text; HUD after
-  `EndMode2D`. Because `TextureRenderer` draws every
-  `TextureComponent + AABBComponent` entity, entities can be drawn multiple
-  times and layering depends on order.
-- To add a sprite: add a `TextureId` enum value, add its atlas rect in the
-  owning renderer constructor before `loadTextures()`, then add a
+  owns **one** `Texture2D` atlas per renderer, loaded once by `loadAtlas()`
+  from the renderer's tileset path with `TEXTURE_FILTER_POINT`. Each subclass
+  populates `texturePositions_` (`TextureId` -> hardcoded source `Rectangle`)
+  in its constructor before calling `loadAtlas()`; there is no JSON/atlas
+  metadata, and a `TextureId` missing from a renderer is silently skipped.
+- All sprite drawing goes through `DrawTexturePro` with source rectangles into
+  that atlas (`drawAtlasCell`, `renderEntityTexture`, `render2XEntityTexture`,
+  `renderRotationEntity`). Negative source width/height flips the sprite; the
+  partial-source framing algebra (including 2X big-enemy crop, 2x normal / 4x
+  Mega scale, and `#ifdef DEBUG` red outlines) is preserved. Source pixels are
+  16 px; normally drawn at 32 px (2x), with Mega forms at 4x.
+- To add a sprite: add a `TextureId` enum value in
+  `include/renderers/TextureId.h`, add its atlas `Rectangle` in the owning
+  renderer constructor before `loadAtlas()`, then add a
   `TextureComponent(id)` when the entity is created.
+- `MapRenderer` bakes static map layers into chunked `RenderTexture2D` caches:
+  `buildStaticCaches(ECS::World*)` is called in `Game::initWorld()` after
+  `initIdsMap()` and before `registerSystems()`. Chunks are 1024x1024 px
+  (32x32 tiles at `GAME_TILE_SIZE` 32 px), with partial edge chunks sized to
+  the map's pixel dimensions; separate `backgroundChunks_` and
+  `graphicsChunks_` arrays are filtered with `TEXTURE_FILTER_POINT`.
+  `renderBackground()` blits the background chunks and `render()` blits the
+  graphics chunks before `renderOtherEntities()`. Blitting uses
+  `DrawTextureRec` with a negative source height (`{0, 0, width, -height}`) to
+  undo the vertical flip of render textures.
+- Static-graphics predicate: for a nonzero `graphicsLayer[i][j]` id, look up
+  the entity id in `IdsMapComponent`. Cells without a valid entity (`entId < 0`,
+  missing entity, or entity lacking `AABBComponent`/`SolidComponent`/`TileComponent`)
+  are background decoration (clouds, hills, bushes) and are baked into the
+  background chunk over the background tile so they stay behind entities.
+  Valid entities are baked into the graphics cache only if they do **not** have
+  `TextureComponent`; dynamic cells (e.g. question blocks, bricks) stay on the
+  `renderOtherEntities()` pass over `TextureComponent + TileComponent +
+  AABBComponent` entities.
+- `buildStaticCaches()` starts by unloading existing chunks, logs an error and
+  throws `std::runtime_error` if `IdsMapComponent` is missing or any
+  `LoadRenderTexture` is invalid (`IsRenderTextureValid`), unloading all chunks
+  before failing. `MapRenderer`'s destructor also unloads both chunk vectors;
+  re-entering `initWorld()` rebuilds the caches cleanly.
+- Draw order in `Game::render`: background chunks -> all
+  `TextureComponent + AABB` entities -> tile collision rects -> under-tile
+  enemies -> objects -> graphics chunks + dynamic map tiles -> over-tile
+  enemies -> world text; HUD after `EndMode2D`. Because `TextureRenderer`
+  draws every `TextureComponent + AABBComponent` entity, entities can be drawn
+  multiple times and layering depends on order.
 - Asset paths are hardcoded relative to the working directory (`../assets/...`).
   Audio mappings are in `src/AudioManager.cpp`; font is
   `assets/fonts/SuperMario256.ttf`; tileset is `assets/tilesets/tiles-2.png`.
 
+### Session debug log
+
+- `include/Log.h` / `src/Log.cpp` provide `Log::init()`, `Log::shutdown()`,
+  `Log::debug/info/warn/error(fmt, ...)` and query helpers
+  (`consoleEnabled()`, `fileOpened()`, `filePath()`). `main()` calls
+  `Log::init()` first, then installs `raylibTraceLogCallback` via
+  `SetTraceLogCallback` with `SetTraceLogLevel(LOG_WARNING)`.
+- File logging is **always on**: `../.agents/logs/mario_maker.log` relative to
+  the working directory (parent dirs created, file truncated at start of each
+  run, gitignored). Each line is prefixed `[<elapsed seconds>] [LEVEL]`.
+  Screen mirroring is off by default and enabled only when
+  `MARIO_MAKER_LOG=1` (unset, empty, or `0` = file only). If the log file
+  cannot be created/opened, `Log::init()` warns once on stderr and mirrors all
+  lines there instead; logging never crashes the game.
+- `raylibTraceLogCallback` forwards Raylib warnings/errors (`>= LOG_WARNING`)
+  into the same log without calling back into Raylib (non-recursive). High
+  signal events are logged at startup, map load, world init, atlas load,
+  static cache build, flag sequence, and exceptions; `Game::mainLoop` emits a
+  heartbeat at least every 5 s (`fps`, `frameTime`, camera and player
+  position) plus a `Game loop exit` summary (`frames`, `avgFps`), followed by
+  `Process exit`. There is no per-frame log spam.
+- When verifying or debugging a run, inspect `../.agents/logs/mario_maker.log`
+  relative to the directory you launched from (e.g. `build/`), or set
+  `MARIO_MAKER_LOG=1` if you want live terminal output.
+
 ## Key invariants and gotchas
 
 - Initialization order in `Game::initWorld` matters: map entities -> players ->
-  camera -> ids maps -> system registration -> text entities -> music. The
-  camera entity must exist before `CameraSystem::configure`, and `ScoreSystem`
-  must register after the score/coin `TextComponent` entities exist or its cached
-  pointers are null.
+  camera -> ids maps -> static caches (`mapRenderer->buildStaticCaches(world_)`)
+  -> system registration -> text entities -> music. The camera entity must exist
+  before `CameraSystem::configure`, `IdsMapComponent` must exist before static
+  caches are built, and `ScoreSystem` must register after the score/coin
+  `TextComponent` entities exist or its cached pointers are null.
 - `Game::handleInput` iterates every `CommandComponent` entity but uses
   hardcoded P1 key checks, so all players respond to P1 keys.
 - `FlagSystem` enables and disables itself by mutating the world's system vector

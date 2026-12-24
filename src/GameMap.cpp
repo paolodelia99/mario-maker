@@ -6,6 +6,7 @@
 #include <iostream>
 #include <Constants.h>
 #include "../include/GameMap.h"
+#include "../include/Log.h"
 
 GameMap::GameMap(std::string filename)
 :name(filename)
@@ -39,10 +40,13 @@ void GameMap::loadMap(ECS::World* world) {
         // Load tileset
         loadMapTiles(const_cast<std::vector<tmx::Tileset> &>(map.getTilesets()), usedTiles);
     } else {
+        Log::error("Map load failed: %s", name.c_str());
         throw "Cannot load map from " + name;
     }
 
     this->loaded_ = true;
+    Log::info("Map loaded: %s tiles=%dx%d pixels=%dx%d",
+              name.c_str(), width_, height_, getPixelWidth(), getPixelHeight());
 }
 
 void GameMap::loadMapBasicInfo(const tmx::Vector2u &orientation) {

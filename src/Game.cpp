@@ -3,15 +3,19 @@
 //
 
 #include "../include/Game.h"
+#include "../include/Log.h"
 
 Game::Game(const char *mapName, const int screenWidth, const int screenHeight, bool secondPlayer)
 :screenWidth_(screenWidth), screenHeight_(screenHeight), secondPlayer(secondPlayer)
 {
+    Log::info("Game constructed: map=%s secondPlayer=%d",
+              mapName ? mapName : "<none>", secondPlayer ? 1 : 0);
     run = true;
     pause = false;
     world_ = ECS::World::createWorld();
     pMap_ = new GameMap(mapName);
     pMap_->loadMap(world_);
+    Log::info("Game: map entities loaded");
     mapRenderer = new MapRenderer(pMap_, SMB1_TILESET_PATH);
     textureRenderer = new TextureRenderer(SBM1_PLAYER_TILESET_PATH);
     enemiesRenderer = new EnemiesRenderer(SMB1_ENEMIES_TILESET_PATH);
@@ -26,8 +30,13 @@ void Game::mainLoop() {
     ECS::ComponentHandle<CameraComponent> camera = world_->getById(cameraId_)->get<CameraComponent>();
 
     SetTargetFPS(FPS);
-    double previous = GetTime();
+    const double startTime = GetTime();
+    double previous = startTime;
     double lag = 0.0;
+    double nextHeartbeat = startTime + 5.0;
+    unsigned long long frames = 0;
+
+    Log::info("Game loop start");
 
     while (run && !WindowShouldClose()) {
         double current = GetTime();
@@ -70,7 +79,27 @@ void Game::mainLoop() {
         textRenderer_->render(world_);
 
         EndDrawing();
+        ++frames;
+
+        current = GetTime();
+        if (current >= nextHeartbeat) {
+            auto lead = world_->findFirst<LeadCameraComponent>();
+            auto leadAABB = lead ? lead->get<AABBComponent>() : ECS::ComponentHandle<AABBComponent>();
+            Log::info("Heartbeat: elapsed=%.1fs fps=%d frameTime=%.2fms camera=(%.1f,%.1f) player=(%.1f,%.1f)",
+                      current - startTime, GetFPS(), GetFrameTime() * 1000.0f,
+                      camera ? camera->camera.target.x : 0.0f,
+                      camera ? camera->camera.target.y : 0.0f,
+                      leadAABB ? leadAABB->left() : 0.0f,
+                      leadAABB ? leadAABB->top() : 0.0f);
+            nextHeartbeat = current + 5.0;
+        }
     }
+
+    const double totalElapsed = GetTime() - startTime;
+    const char* reason = WindowShouldClose() ? "window close" : (restart ? "restart" : "run false");
+    Log::info("Game loop exit: reason=%s elapsed=%.2fs frames=%llu avgFps=%.1f",
+              reason, totalElapsed, frames,
+              totalElapsed > 0.0 ? static_cast<double>(frames) / totalElapsed : 0.0);
 
     if (restart) {
         restart = !restart;
@@ -91,6 +120,7 @@ Game::~Game() {
 
 void Game::initWorld() {
 
+    Log::info("World init: players");
     initPlayers();
 
     // Init camera
@@ -102,14 +132,23 @@ void Game::initWorld() {
             1.0f
             );
     cameraId_ = camera->getEntityId();
+    Log::info("World init: camera id=%zu", cameraId_);
 
+    Log::info("World init: ids map");
     initIdsMap();
 
+    Log::info("World init: static caches");
+    mapRenderer->buildStaticCaches(world_);
+
+    Log::info("World init: systems");
     registerSystems();
 
+    Log::info("World init: text entities");
     initTextEntities();
 
+    Log::info("World init: music");
     startMusic();
+    Log::info("World init complete");
 }
 
 void Game::initPlayers() {
@@ -288,6 +327,7 @@ void Game::updateMusicStream() {
 }
 
 void Game::restartGame() {
+    Log::info("Restart requested");
     auto player = world_->findFirst<PlayerComponent>();
     if (!player) {
         run = false;
