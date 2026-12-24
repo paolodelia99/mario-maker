@@ -19,9 +19,15 @@ set(TEST_SOURCES
     test_score.cpp
     test_camera.cpp
     test_physic.cpp
+    test_gamemap.cpp
 )
 
-add_executable(mario_maker_tests ${TEST_SOURCES} ${LOGIC_SYSTEM_SOURCES})
+add_executable(mario_maker_tests
+    ${TEST_SOURCES}
+    ${LOGIC_SYSTEM_SOURCES}
+    ${CMAKE_SOURCE_DIR}/src/GameMap.cpp
+    ${CMAKE_SOURCE_DIR}/src/Log.cpp
+)
 
 target_include_directories(mario_maker_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/include
@@ -31,6 +37,8 @@ target_include_directories(mario_maker_tests PRIVATE
 )
 
 target_link_libraries(mario_maker_tests PRIVATE GTest::gtest_main raylib ${TMXLITE_LIBRARIES})
+
+target_compile_definitions(mario_maker_tests PRIVATE MARIO_MAKER_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
 
 set_target_properties(mario_maker_tests PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 

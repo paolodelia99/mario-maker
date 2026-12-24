@@ -12,12 +12,15 @@
 MapRenderer::~MapRenderer() {
     unloadChunks(backgroundChunks_);
     unloadChunks(graphicsChunks_);
-    map_.unloadTextures();
 }
 
 MapRenderer::MapRenderer(GameMap *map, const char* filepath)
-:map_(*map), Renderer(filepath)
+:map_(map), Renderer(filepath)
 {
+    if (map_ == nullptr) {
+        Log::error("MapRenderer: null GameMap");
+        throw std::invalid_argument("MapRenderer: null GameMap");
+    }
     texturePositions_.insert({QUESTION_BLOCK_1, Rectangle{368, 0, TILE_SIZE, TILE_SIZE}});
     texturePositions_.insert({QUESTION_BLOCK_2, Rectangle{384, 0, TILE_SIZE, TILE_SIZE}});
     texturePositions_.insert({QUESTION_BLOCK_3, Rectangle{400, 0, TILE_SIZE, TILE_SIZE}});
@@ -90,10 +93,10 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
 
     // 3. Chunk grid: 32x32 tiles per chunk, rounded up; edge chunks clip to
     //    the map's pixel size so they carry no unused padding.
-    const int chunkCountX = (int) std::ceil((float) map_.getWidth() / CHUNK_TILES);
-    const int chunkCountY = (int) std::ceil((float) map_.getHeight() / CHUNK_TILES);
-    const int mapPxWidth = map_.getPixelWidth();
-    const int mapPxHeight = map_.getPixelHeight();
+    const int chunkCountX = (int) std::ceil((float) map_->getWidth() / CHUNK_TILES);
+    const int chunkCountY = (int) std::ceil((float) map_->getHeight() / CHUNK_TILES);
+    const int mapPxWidth = map_->getPixelWidth();
+    const int mapPxHeight = map_->getPixelHeight();
 
     // Allocate both layer targets together; on any invalid target, unload the
     // partial set before throwing so no render texture is leaked.
@@ -137,8 +140,8 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
     }
 
     auto idsMap = idsMapComponent->get<IdsMapComponent>();
-    auto backgroundLayer = map_.getBackgroundLayer();
-    auto graphicsLayer = map_.getGraphicsLayer();
+    auto backgroundLayer = map_->getBackgroundLayer();
+    auto graphicsLayer = map_->getGraphicsLayer();
 
     // Valid static/dynamic graphics tile entity, or nullptr for none/invalid.
     auto solidTileEntityAt = [&](int i, int j) -> ECS::Entity* {
@@ -160,13 +163,13 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
     bakeChunks(backgroundChunks_, [&](int i, int j, int dstX, int dstY) {
         unsigned int bgId = backgroundLayer[i][j];
         if (bgId != 0) {
-            DrawTexture(map_.getTexture(bgId), dstX, dstY, WHITE);
+            DrawTexture(map_->getTexture(bgId), dstX, dstY, WHITE);
             ++bakedBackground;
         }
 
         unsigned int decorId = graphicsLayer[i][j];
         if (decorId != 0 && solidTileEntityAt(i, j) == nullptr) {
-            DrawTexture(map_.getTexture(decorId), dstX, dstY, WHITE);
+            DrawTexture(map_->getTexture(decorId), dstX, dstY, WHITE);
             ++bakedDecorations;
         }
     });
@@ -185,7 +188,7 @@ void MapRenderer::buildStaticCaches(ECS::World* world) {
             return;
         }
 
-        DrawTexture(map_.getTexture(id), dstX, dstY, WHITE);
+        DrawTexture(map_->getTexture(id), dstX, dstY, WHITE);
         ++bakedGraphics;
     });
 

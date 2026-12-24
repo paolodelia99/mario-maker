@@ -125,6 +125,20 @@ struct SquareBrick {};
 
 struct PipeComponent {};
 
+struct PortalComponent {
+    std::string id;
+    std::string targetPortalId;
+    std::string targetMap;
+    std::string direction = "down";
+    bool trigger = true;
+    std::string exitMode = "place";
+    std::string exitDirection = "up";
+};
+
+struct MapPropertiesComponent {
+    std::string nextMap;
+};
+
 struct QuestionBlockComponent {
 
     QuestionBlockComponent() = default;

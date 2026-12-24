@@ -6,12 +6,24 @@
 #include "../include/Log.h"
 
 Game::Game(const char *mapName, const int screenWidth, const int screenHeight, bool secondPlayer)
-:screenWidth_(screenWidth), screenHeight_(screenHeight), secondPlayer(secondPlayer)
+:run(true)
+, pause(false)
+, secondPlayer(secondPlayer)
+, world_(nullptr)
+, pMap_(nullptr)
+, cameraId_(0)
+, screenWidth_(screenWidth)
+, screenHeight_(screenHeight)
+, animationSystem_(nullptr)
+, soundSystem_(nullptr)
+, mapRenderer(nullptr)
+, textureRenderer(nullptr)
+, enemiesRenderer(nullptr)
+, objectRenderer(nullptr)
+, textRenderer_(nullptr)
 {
     Log::info("Game constructed: map=%s secondPlayer=%d",
               mapName ? mapName : "<none>", secondPlayer ? 1 : 0);
-    run = true;
-    pause = false;
     world_ = ECS::World::createWorld();
     pMap_ = new GameMap(mapName);
     pMap_->loadMap(world_);
@@ -113,9 +125,22 @@ void Game::mainLoop() {
 }
 
 Game::~Game() {
-    delete world_;
+    if (world_) {
+        world_->destroyWorld();
+        world_ = nullptr;
+    }
     delete mapRenderer;
+    mapRenderer = nullptr;
+    delete pMap_;
+    pMap_ = nullptr;
     delete textureRenderer;
+    textureRenderer = nullptr;
+    delete enemiesRenderer;
+    enemiesRenderer = nullptr;
+    delete objectRenderer;
+    objectRenderer = nullptr;
+    delete textRenderer_;
+    textRenderer_ = nullptr;
 }
 
 void Game::initWorld() {
