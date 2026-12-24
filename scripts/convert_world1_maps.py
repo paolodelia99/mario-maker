@@ -186,7 +186,7 @@ LIFT_SPECS = {
 # Individual invisible room-seal square_brick objects (TMX 16px coordinates).
 EXTRA_SEAL_RECTS = {
     "1-1": [(63 * 16, 16 * 16, 16, 12 * 16), (48 * 16, 16 * 16, 16 * 16, 16)],
-    "1-2": [(96 * 16, 31 * 16, 16 * 16, 16)],
+    "1-2": [(96 * 16, 31 * 16, 16 * 16, 16), (111 * 16, 32 * 16, 16, 9 * 16)],
     "1-3": [],
 }
 
@@ -945,6 +945,12 @@ def build_level(
             raise ValueError(f"{level_key}: pipe cell ({col},{row}) is outside the map")
         graphics[row][col] = gid
 
+    pipe_cell_cells = {
+        (col, row)
+        for row, cats in enumerate(category_grid)
+        for col, cat in enumerate(cats)
+        if cat == "pipe_cell"
+    }
     solid_cells = collect_solid_cells(level_key, category_grid)
     layers = build_collider_layers(level_key, category_grid)
     enemies = build_enemy_list(level_key, category_grid, solid_cells)
@@ -966,6 +972,7 @@ def build_level(
         "portals": portals,
         "enemies": enemies,
         "solid_cells": solid_cells,
+        "pipe_cell_cells": pipe_cell_cells,
     }
 
 
@@ -1204,9 +1211,33 @@ def validate_level(level_key: str, data: dict, all_levels: dict[str, dict]) -> N
             raise ValueError(
                 f"{level_key}: {layer_name} layer is not {meta['width']}x{meta['height']}"
             )
-    # Portals are an object group only; they never contribute tile GIDs, so the
-    # graphics grid is unaffected by portal rects (explicitly checked above by
-    # restricting tile layers to background/graphics).
+    # Every reference pipe_cell must be backed either by an explicit pipe object
+    # (whose footprint stamps pipe graphics) or by an invisible seal (whose cells
+    # stay graphics=0); otherwise reference pipe art is silently cleared and
+    # leaves an uncollided gap. Portals are an object group only and never write
+    # tile GIDs, so the tile layers remain exactly background/graphics.
+    pipe_footprint = set()
+    for _kind, x, y, w, h, _piranha in PIPE_SPECS[level_key]:
+        for row in range(y, y + h):
+            for col in range(x, x + w):
+                pipe_footprint.add((col, row))
+    seal_cells = extra_seal_cells(level_key)
+    uncovered = sorted(
+        cell
+        for cell in data["pipe_cell_cells"]
+        if cell not in pipe_footprint and cell not in seal_cells
+    )
+    if uncovered:
+        raise ValueError(
+            f"{level_key}: pipe_cell cells not covered by PIPE_SPECS or EXTRA_SEAL_RECTS: {uncovered}"
+        )
+    graphics_grid = data["tile_layers"]["graphics"]
+    background_grid = data["tile_layers"]["background"]
+    for col, row in sorted(seal_cells - pipe_footprint):
+        if graphics_grid[row][col] != 0 or background_grid[row][col] != 0:
+            raise ValueError(
+                f"{level_key}: invisible seal cell ({col},{row}) must have background=0 and graphics=0"
+            )
 
     # Portal ids, target requirements, and cross-map target resolution.
     portals = data["portals"]

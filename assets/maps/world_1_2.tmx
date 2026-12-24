@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<map version="1.4" tiledversion="1.4.1" orientation="orthogonal" renderorder="right-down" width="192" height="45" tilewidth="16" tileheight="16" infinite="0" nextlayerid="11" nextobjectid="244">
+<map version="1.4" tiledversion="1.4.1" orientation="orthogonal" renderorder="right-down" width="192" height="45" tilewidth="16" tileheight="16" infinite="0" nextlayerid="11" nextobjectid="245">
  <properties>
   <property name="spawn_mario_x" type="int" value="6" />
   <property name="spawn_mario_y" type="int" value="12" />
@@ -377,93 +377,94 @@
   <object id="172" x="1536" y="656" width="16" height="16" />
   <object id="173" x="1536" y="672" width="16" height="16" />
   <object id="174" x="1536" y="496" width="256" height="16" />
+  <object id="175" x="1776" y="512" width="16" height="144" />
  </objectgroup>
  <objectgroup id="8" name="enemies">
-  <object id="175" x="128" y="432" width="16" height="16">
+  <object id="176" x="128" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="176" x="224" y="432" width="16" height="16">
+  <object id="177" x="224" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="177" x="576" y="432" width="16" height="16">
+  <object id="178" x="576" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="178" x="688" y="432" width="16" height="16">
+  <object id="179" x="688" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="179" x="768" y="432" width="16" height="16">
+  <object id="180" x="768" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="180" x="992" y="432" width="16" height="16">
+  <object id="181" x="992" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="181" x="1056" y="432" width="16" height="16">
+  <object id="182" x="1056" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="182" x="1184" y="432" width="16" height="16">
+  <object id="183" x="1184" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="183" x="1376" y="432" width="16" height="16">
+  <object id="184" x="1376" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="184" x="1504" y="432" width="16" height="16">
+  <object id="185" x="1504" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="185" x="2080" y="432" width="16" height="16">
+  <object id="186" x="2080" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="186" x="2368" y="432" width="16" height="16">
+  <object id="187" x="2368" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="GOOMBA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="187" x="800" y="432" width="16" height="16">
+  <object id="188" x="800" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="KOOPA_TROOPA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="188" x="1120" y="432" width="16" height="16">
+  <object id="189" x="1120" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="KOOPA_TROOPA" />
     <property name="isBig" type="bool" value="false" />
    </properties>
   </object>
-  <object id="189" x="1568" y="432" width="16" height="16">
+  <object id="190" x="1568" y="432" width="16" height="16">
    <properties>
     <property name="type" type="string" value="KOOPA_TROOPA" />
     <property name="isBig" type="bool" value="false" />
@@ -471,193 +472,193 @@
   </object>
  </objectgroup>
  <objectgroup id="9" name="objects">
-  <object id="190" x="656" y="320" width="16" height="16">
+  <object id="191" x="656" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="191" x="672" y="320" width="16" height="16">
+  <object id="192" x="672" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="192" x="688" y="320" width="16" height="16">
+  <object id="193" x="688" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="193" x="704" y="320" width="16" height="16">
+  <object id="194" x="704" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="194" x="1344" y="320" width="16" height="16">
+  <object id="195" x="1344" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="195" x="1360" y="320" width="16" height="16">
+  <object id="196" x="1360" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="196" x="1376" y="320" width="16" height="16">
+  <object id="197" x="1376" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="197" x="1392" y="320" width="16" height="16">
+  <object id="198" x="1392" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="198" x="1408" y="320" width="16" height="16">
+  <object id="199" x="1408" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="199" x="1424" y="320" width="16" height="16">
+  <object id="200" x="1424" y="320" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="200" x="640" y="368" width="16" height="16">
+  <object id="201" x="640" y="368" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="201" x="720" y="368" width="16" height="16">
+  <object id="202" x="720" y="368" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="202" x="928" y="368" width="16" height="16">
+  <object id="203" x="928" y="368" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="203" x="944" y="368" width="16" height="16">
+  <object id="204" x="944" y="368" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="204" x="960" y="368" width="16" height="16">
+  <object id="205" x="960" y="368" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="205" x="976" y="368" width="16" height="16">
+  <object id="206" x="976" y="368" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="206" x="1088" y="368" width="16" height="16">
+  <object id="207" x="1088" y="368" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="207" x="1600" y="608" width="16" height="16">
+  <object id="208" x="1600" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="208" x="1616" y="608" width="16" height="16">
+  <object id="209" x="1616" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="209" x="1632" y="608" width="16" height="16">
+  <object id="210" x="1632" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="210" x="1648" y="608" width="16" height="16">
+  <object id="211" x="1648" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="211" x="1664" y="608" width="16" height="16">
+  <object id="212" x="1664" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="212" x="1680" y="608" width="16" height="16">
+  <object id="213" x="1680" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="213" x="1696" y="608" width="16" height="16">
+  <object id="214" x="1696" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="214" x="1712" y="608" width="16" height="16">
+  <object id="215" x="1712" y="608" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="215" x="1584" y="672" width="16" height="16">
+  <object id="216" x="1584" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="216" x="1600" y="672" width="16" height="16">
+  <object id="217" x="1600" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="217" x="1616" y="672" width="16" height="16">
+  <object id="218" x="1616" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="218" x="1632" y="672" width="16" height="16">
+  <object id="219" x="1632" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="219" x="1648" y="672" width="16" height="16">
+  <object id="220" x="1648" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="220" x="1664" y="672" width="16" height="16">
+  <object id="221" x="1664" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="221" x="1680" y="672" width="16" height="16">
+  <object id="222" x="1680" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="222" x="1696" y="672" width="16" height="16">
+  <object id="223" x="1696" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="223" x="1712" y="672" width="16" height="16">
+  <object id="224" x="1712" y="672" width="16" height="16">
    <properties>
     <property name="type" type="string" value="COIN" />
    </properties>
   </object>
-  <object id="224" x="2864" y="192" width="16" height="16">
+  <object id="225" x="2864" y="192" width="16" height="16">
    <properties>
     <property name="type" type="string" value="FINAL_FLAG_POLE" />
     <property name="left" type="bool" value="false" />
    </properties>
   </object>
-  <object id="225" x="0" y="128" width="80" height="80">
+  <object id="226" x="0" y="128" width="80" height="80">
    <properties>
     <property name="type" type="string" value="CASTLE" />
    </properties>
   </object>
-  <object id="226" x="2928" y="128" width="80" height="80">
+  <object id="227" x="2928" y="128" width="80" height="80">
    <properties>
     <property name="type" type="string" value="CASTLE" />
    </properties>
   </object>
-  <object id="227" x="2224" y="352" width="64" height="16">
+  <object id="228" x="2224" y="352" width="64" height="16">
    <properties>
     <property name="type" type="string" value="MOVING_PLATFORM" />
     <property name="axis" type="string" value="vertical" />
@@ -665,7 +666,7 @@
     <property name="speed" type="float" value="0.8" />
    </properties>
   </object>
-  <object id="228" x="2224" y="448" width="64" height="16">
+  <object id="229" x="2224" y="448" width="64" height="16">
    <properties>
     <property name="type" type="string" value="MOVING_PLATFORM" />
     <property name="axis" type="string" value="vertical" />
@@ -673,7 +674,7 @@
     <property name="speed" type="float" value="0.8" />
    </properties>
   </object>
-  <object id="229" x="2464" y="256" width="64" height="16">
+  <object id="230" x="2464" y="256" width="64" height="16">
    <properties>
     <property name="type" type="string" value="MOVING_PLATFORM" />
     <property name="axis" type="string" value="vertical" />
@@ -681,7 +682,7 @@
     <property name="speed" type="float" value="0.8" />
    </properties>
   </object>
-  <object id="230" x="2464" y="384" width="64" height="16">
+  <object id="231" x="2464" y="384" width="64" height="16">
    <properties>
     <property name="type" type="string" value="MOVING_PLATFORM" />
     <property name="axis" type="string" value="vertical" />
@@ -691,7 +692,7 @@
   </object>
  </objectgroup>
  <objectgroup id="10" name="portals">
-  <object id="231" x="146" y="178" width="20" height="28">
+  <object id="232" x="146" y="178" width="20" height="28">
    <properties>
     <property name="id" type="string" value="pipe_a_enter" />
     <property name="target_portal" type="string" value="under_a_land" />
@@ -701,7 +702,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="232" x="48" y="288" width="16" height="16">
+  <object id="233" x="48" y="288" width="16" height="16">
    <properties>
     <property name="id" type="string" value="under_a_land" />
     <property name="direction" type="string" value="down" />
@@ -710,7 +711,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="233" x="1648" y="388" width="32" height="12">
+  <object id="234" x="1648" y="388" width="32" height="12">
    <properties>
     <property name="id" type="string" value="pipe_b_enter" />
     <property name="target_portal" type="string" value="bonus_b_land" />
@@ -720,7 +721,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="234" x="1552" y="528" width="16" height="16">
+  <object id="235" x="1552" y="528" width="16" height="16">
    <properties>
     <property name="id" type="string" value="bonus_b_land" />
     <property name="direction" type="string" value="down" />
@@ -729,7 +730,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="235" x="1730" y="658" width="20" height="28">
+  <object id="236" x="1730" y="658" width="20" height="28">
    <properties>
     <property name="id" type="string" value="bonus_b_c_exit" />
     <property name="target_portal" type="string" value="under_c_exit_pipe" />
@@ -739,7 +740,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="236" x="1840" y="400" width="32" height="16">
+  <object id="237" x="1840" y="400" width="32" height="16">
    <properties>
     <property name="id" type="string" value="under_c_exit_pipe" />
     <property name="direction" type="string" value="down" />
@@ -748,7 +749,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="237" x="2642" y="370" width="20" height="28">
+  <object id="238" x="2642" y="370" width="20" height="28">
    <properties>
     <property name="id" type="string" value="pipe_d_enter" />
     <property name="target_portal" type="string" value="outdoor_d_exit_pipe" />
@@ -758,7 +759,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="238" x="2560" y="160" width="32" height="16">
+  <object id="239" x="2560" y="160" width="32" height="16">
    <properties>
     <property name="id" type="string" value="outdoor_d_exit_pipe" />
     <property name="direction" type="string" value="down" />
@@ -767,7 +768,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="239" x="1744" y="372" width="32" height="12">
+  <object id="240" x="1744" y="372" width="32" height="12">
    <properties>
     <property name="id" type="string" value="warp_zone_shortcut" />
     <property name="target_portal" type="string" value="warp_zone_land" />
@@ -777,7 +778,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="240" x="2880" y="416" width="16" height="16">
+  <object id="241" x="2880" y="416" width="16" height="16">
    <properties>
     <property name="id" type="string" value="warp_zone_land" />
     <property name="direction" type="string" value="down" />
@@ -786,7 +787,7 @@
     <property name="exit_direction" type="string" value="up" />
    </properties>
   </object>
-  <object id="241" x="2848" y="388" width="32" height="12">
+  <object id="242" x="2848" y="388" width="32" height="12">
    <properties>
     <property name="id" type="string" value="warp_pipe_4" />
     <property name="direction" type="string" value="down" />
@@ -796,7 +797,7 @@
     <property name="target_map" type="string" value="world_1_3.tmx" />
    </properties>
   </object>
-  <object id="242" x="2912" y="388" width="32" height="12">
+  <object id="243" x="2912" y="388" width="32" height="12">
    <properties>
     <property name="id" type="string" value="warp_pipe_3" />
     <property name="direction" type="string" value="down" />
@@ -806,7 +807,7 @@
     <property name="target_map" type="string" value="world_1_3.tmx" />
    </properties>
   </object>
-  <object id="243" x="2976" y="388" width="32" height="12">
+  <object id="244" x="2976" y="388" width="32" height="12">
    <properties>
     <property name="id" type="string" value="warp_pipe_2" />
     <property name="direction" type="string" value="down" />
