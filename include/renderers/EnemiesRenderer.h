@@ -15,8 +15,6 @@ public:
 
     explicit EnemiesRenderer(const char* filepath);
 
-    ~EnemiesRenderer();
-
     void renderUnderTileEnemies(ECS::World* world, float delta);
 
     void renderOverTileEnemies(ECS::World* world, float delta);
