@@ -29,6 +29,7 @@ set(TEST_SOURCES
     test_portal.cpp
     test_lift.cpp
     test_player_lifecycle.cpp
+    test_level_transition.cpp
 )
 
 add_executable(mario_maker_tests
@@ -36,6 +37,7 @@ add_executable(mario_maker_tests
     ${LOGIC_SYSTEM_SOURCES}
     ${CMAKE_SOURCE_DIR}/src/GameMap.cpp
     ${CMAKE_SOURCE_DIR}/src/Log.cpp
+    ${CMAKE_SOURCE_DIR}/src/LevelTransition.cpp
 )
 
 target_include_directories(mario_maker_tests PRIVATE
