@@ -6,6 +6,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "ECS.h"
 #include "Components.h"
@@ -362,6 +363,82 @@ TEST_F(GameMapTest, CastleObjectIsNonSolidWithCastleTexture) {
     EXPECT_FLOAT_EQ(box->collisionBox_.height, 160.0f);
     EXPECT_FALSE(castle->has<SolidComponent>());
     EXPECT_FALSE(castle->has<TileComponent>());
+}
+
+TEST_F(GameMapTest, MovingPlatformObjectParsesPropsIndependentOfOrder) {
+    WorldScope scope;
+    TempFixture fixture("moving_platform");
+    const std::string liftXml =
+            R"XML(  <object id="6" x="160" y="64" width="48" height="16">
+   <properties>
+    <property name="speed" type="float" value="1.2"/>
+    <property name="range_tiles" type="int" value="4"/>
+    <property name="axis" type="string" value="horizontal"/>
+    <property name="type" type="string" value="MOVING_PLATFORM"/>
+   </properties>
+  </object>
+  <object id="7" x="256" y="64" width="64" height="16">
+   <properties>
+    <property name="type" type="string" value="MOVING_PLATFORM"/>
+   </properties>
+  </object>
+)XML";
+    fixture.write("", "", liftXml);
+
+    GameMap map(fixture.path());
+    map.loadMap(scope.world, false);
+
+    std::vector<ECS::Entity*> lifts;
+    for (ECS::Entity* ent : scope.world->each<LiftComponent>()) {
+        lifts.push_back(ent);
+    }
+    ASSERT_EQ(lifts.size(), 2u);
+
+    ECS::Entity* lift3 = nullptr;
+    ECS::Entity* lift4 = nullptr;
+    for (ECS::Entity* ent : lifts) {
+        ASSERT_TRUE(ent->has<AABBComponent>());
+        const float width = ent->get<AABBComponent>()->getWidth();
+        if (width == 96.0f) lift3 = ent;
+        if (width == 128.0f) lift4 = ent;
+    }
+    ASSERT_NE(lift3, nullptr);
+    ASSERT_NE(lift4, nullptr);
+
+    {
+        auto box = lift3->get<AABBComponent>();
+        EXPECT_FLOAT_EQ(box->left(), 320.0f);
+        EXPECT_FLOAT_EQ(box->top(), 128.0f);
+        EXPECT_FLOAT_EQ(box->collisionBox_.width, 96.0f);
+        EXPECT_FLOAT_EQ(box->collisionBox_.height, 32.0f);
+        ASSERT_TRUE(lift3->has<TextureComponent>());
+        EXPECT_EQ(lift3->get<TextureComponent>()->textureId_, TextureId::LIFT_3);
+        auto lift = lift3->get<LiftComponent>();
+        EXPECT_EQ(lift->axis, "horizontal");
+        EXPECT_FLOAT_EQ(lift->rangePx, 128.0f);
+        EXPECT_FLOAT_EQ(lift->speedPerTick, 1.2f);
+        ASSERT_TRUE(lift3->has<ObjectComponent>());
+        EXPECT_EQ(lift3->get<ObjectComponent>()->type, Object::Type::MOVING_PLATFORM);
+        EXPECT_TRUE(lift3->has<SolidComponent>());
+        EXPECT_FALSE(lift3->has<TileComponent>());
+        EXPECT_FALSE(lift3->has<KineticComponent>());
+        EXPECT_FALSE(lift3->has<GravityComponent>());
+    }
+    {
+        auto box = lift4->get<AABBComponent>();
+        EXPECT_FLOAT_EQ(box->collisionBox_.width, 128.0f);
+        EXPECT_FLOAT_EQ(box->collisionBox_.height, 32.0f);
+        ASSERT_TRUE(lift4->has<TextureComponent>());
+        EXPECT_EQ(lift4->get<TextureComponent>()->textureId_, TextureId::LIFT_4);
+        auto lift = lift4->get<LiftComponent>();
+        EXPECT_EQ(lift->axis, "vertical");
+        EXPECT_FLOAT_EQ(lift->rangePx, 96.0f);
+        EXPECT_FLOAT_EQ(lift->speedPerTick, 0.8f);
+        ASSERT_TRUE(lift4->has<ObjectComponent>());
+        EXPECT_EQ(lift4->get<ObjectComponent>()->type, Object::Type::MOVING_PLATFORM);
+        EXPECT_TRUE(lift4->has<SolidComponent>());
+        EXPECT_FALSE(lift4->has<TileComponent>());
+    }
 }
 
 TEST_F(GameMapTest, RepeatedLoadAndUnloadInOneProcessDoesNotCrash) {

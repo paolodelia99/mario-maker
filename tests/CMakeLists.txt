@@ -10,6 +10,7 @@ set(LOGIC_SYSTEM_SOURCES
     ${CMAKE_SOURCE_DIR}/src/systems/PhysicSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/FlagSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/PortalSystem.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/LiftSystem.cpp
 )
 
 set(TEST_SOURCES
@@ -24,6 +25,7 @@ set(TEST_SOURCES
     test_gamemap.cpp
     test_flag.cpp
     test_portal.cpp
+    test_lift.cpp
 )
 
 add_executable(mario_maker_tests

@@ -24,6 +24,7 @@
 #include "systems/EnemySystem.h"
 #include "systems/FlagSystem.h"
 #include "systems/IdsMapSystem.h"
+#include "systems/LiftSystem.h"
 #include "systems/ScoreSystem.h"
 #include "systems/SoundSystem.h"
 

@@ -168,6 +168,16 @@ struct PortalTransitComponent {
     std::string targetMapPath;
 };
 
+struct LiftComponent {
+    std::string axis = "vertical";
+    float rangePx = 96.0f;
+    float speedPerTick = 0.8f;
+    float dir = 1.0f;
+    float travelled = 0.0f;
+    Vector2 origin{0.0f, 0.0f};
+    bool initialized = false;
+};
+
 struct QuestionBlockComponent {
 
     QuestionBlockComponent() = default;

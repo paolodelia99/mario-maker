@@ -241,6 +241,7 @@ void Game::registerSystems() {
     world_->registerSystem(new EnemySystem());
     animationSystem_ = world_->registerSystem(new AnimationSystem());
     world_->registerSystem(new IdsMapSystem());
+    world_->registerSystem(new LiftSystem());
     world_->registerSystem(new PhysicSystem());
     world_->registerSystem(new TileSystem());
     world_->registerSystem(new PortalSystem());

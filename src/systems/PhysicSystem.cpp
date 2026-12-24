@@ -575,6 +575,7 @@ bool PhysicSystem::checkCollisionWithObject(Entity *ent1, Entity *ent2) {
 
         switch (objType) {
             case Object::FINAL_FLAG_POLE:
+            case Object::MOVING_PLATFORM:
                 return false;
             case Object::COIN:
             case Object::COIN_10:

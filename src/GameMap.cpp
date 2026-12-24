@@ -567,6 +567,34 @@ void GameMap::createPiranhaPlant(ECS::World* world, float spawnX, float spawnY) 
 }
 
 void GameMap::createObject(ECS::Entity *entity, std::vector<tmx::Property> properties) {
+    std::string objectType;
+    for (const auto& property : properties) {
+        if (property.getName() == "type") {
+            objectType = property.getStringValue();
+            break;
+        }
+    }
+
+    if (objectType == "MOVING_PLATFORM") {
+        auto aabb = entity->get<AABBComponent>();
+        entity->assign<ObjectComponent>(Object::Type::MOVING_PLATFORM);
+        entity->assign<TextureComponent>(
+                aabb->getWidth() <= 96.0f ? TextureId::LIFT_3 : TextureId::LIFT_4);
+        LiftComponent lift;
+        lift.rangePx = 3.0f * static_cast<float>(GAME_TILE_SIZE);
+        for (const auto& property : properties) {
+            if (property.getName() == "axis") {
+                lift.axis = property.getStringValue();
+            } else if (property.getName() == "range_tiles") {
+                lift.rangePx = static_cast<float>(property.getIntValue()) * GAME_TILE_SIZE;
+            } else if (property.getName() == "speed") {
+                lift.speedPerTick = property.getFloatValue();
+            }
+        }
+        entity->assign<LiftComponent>(lift);
+        return;
+    }
+
     if (!properties.empty()) {
         for (const auto& property : properties) {
             if (property.getName() == "type") {
