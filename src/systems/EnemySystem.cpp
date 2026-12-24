@@ -3,6 +3,21 @@
 //
 #include "systems/EnemySystem.h"
 
+#include <utility>
+
+namespace {
+
+void assignEnemyAnimation(Entity* entity, std::vector<TextureId> textures, int duration,
+                          bool flipH = false, bool flipV = false, bool loop = true) {
+    auto animation = entity->assign<AnimationComponent>(
+            std::move(textures), duration, flipH, flipV, loop);
+    if (animation && entity->has<TextureComponent>() && !animation->textures.empty()) {
+        entity->get<TextureComponent>()->textureId_ = animation->textures.front();
+    }
+}
+
+} // namespace
+
 EnemySystem::EnemySystem() {
 
 }
@@ -171,7 +186,7 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
                     enemy->assign<TextureComponent>(TextureId::G_TURLE_SHELL_STAND_1);
                 } else {
                     enemy->assign<WalkComponent>(-2.0f);
-                    enemy->assign<AnimationComponent>(std::vector<TextureId>{
+                    assignEnemyAnimation(enemy, std::vector<TextureId>{
                             TextureId::G_TURLE_SHELL_MOVE_1,
                             TextureId::G_TURLE_SHELL_MOVE_2,
                             TextureId::G_TURLE_SHELL_MOVE_3,
@@ -187,7 +202,7 @@ void EnemySystem::killEnemyWithJump(Entity *enemy) {
                 float prevVelocity = enemy->get<WalkComponent>()->speed;
                 enemy->get<TartossoComponent>()->prevVelocity = prevVelocity;
                 enemy->remove<WalkComponent>();
-                enemy->assign<AnimationComponent>(std::vector<TextureId>{
+                assignEnemyAnimation(enemy, std::vector<TextureId>{
                         TextureId::TARTOSSO_D_1,
                         TextureId::TARTOSSO_D_2,
                         TextureId::TARTOSSO_D_3,
@@ -243,7 +258,7 @@ void EnemySystem::manageTartossos(World *world) {
         switch (tartossoState) {
             case Enemy::DEAD:
                 if (!tartosso->get<TartossoComponent>()->dead()) {
-                    tartosso->assign<AnimationComponent>(std::vector<TextureId>{
+                    assignEnemyAnimation(tartosso, std::vector<TextureId>{
                         TextureId::TARTOSSO_DEAD,
                         TextureId::TARTOSSO_D_3,
                         TextureId::TARTOSSO_D_2,
@@ -256,7 +271,7 @@ void EnemySystem::manageTartossos(World *world) {
                 if (!tartosso->get<TartossoComponent>()->isTransforming()) {
                     tartosso->assign<WalkComponent>(tartosso->get<TartossoComponent>()->prevVelocity);
                     tartosso->get<TextureComponent>()->flipH = tartosso->get<TartossoComponent>()->prevVelocity > 0;
-                    tartosso->assign<AnimationComponent>(std::vector<TextureId>{
+                    assignEnemyAnimation(tartosso, std::vector<TextureId>{
                             TextureId::TARTOSSO_1,
                             TextureId::TARTOSSO_2
                     }, 16);
@@ -291,14 +306,14 @@ Entity *createGoomba(World *world, Rectangle collisionBox, bool isGoomba) {
     if (isGoomba) {
         goomba->assign<EnemyComponent>(Enemy::Type::GOOMBA);
         goomba->assign<TextureComponent>(TextureId::GOOMBA_1);
-        goomba->assign<AnimationComponent>(std::vector<TextureId>{
+        assignEnemyAnimation(goomba, std::vector<TextureId>{
                 TextureId::GOOMBA_1,
                 TextureId::GOOMBA_2
         }, 16);
     } else {
         goomba->assign<EnemyComponent>(Enemy::Type::GOOMBRAT);
         goomba->assign<TextureComponent>(TextureId::GOOMBRAT_1);
-        goomba->assign<AnimationComponent>(std::vector<TextureId>{
+        assignEnemyAnimation(goomba, std::vector<TextureId>{
                 TextureId::GOOMBRAT_1,
                 TextureId::GOOMBRAT_2
         }, 16);
@@ -365,7 +380,7 @@ void EnemySystem::eatMushroom(Entity *entity, Collectible::Type type) {
                 auto animComponent = entity->get<AnimationComponent>();
                 std::vector<TextureId> oldAnimation = animComponent->textures;
                 int oldDuration = animComponent->duration;
-                entity->assign<AnimationComponent>(std::vector<TextureId>{
+                assignEnemyAnimation(entity, std::vector<TextureId>{
                     currentTexture,
                     TextureId::EMPTY,
                     currentTexture,
@@ -387,7 +402,7 @@ void EnemySystem::eatMushroom(Entity *entity, Collectible::Type type) {
                     aabb->setWidth(aabb->getWidth() * 2);
 
                     entity->get<EnemyComponent>()->isBig = true;
-                    entity->assign<AnimationComponent>(oldAnimation, oldDuration);
+                    assignEnemyAnimation(entity, oldAnimation, oldDuration);
                     entity->get<TextureComponent>()->setDimensions(aabb->getWidth(), aabb->getHeight());
                 }, 40);
             }

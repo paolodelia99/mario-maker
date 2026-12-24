@@ -9,6 +9,7 @@
 #include "Constants.h"
 #include "renderers/TextureId.h"
 #include "systems/EnemySystem.h"
+#include "systems/AnimationSystem.h"
 
 namespace {
 
@@ -252,4 +253,104 @@ TEST(EnemyKillTest, FireballKillForTypeWithoutReplacementReturnsWithoutCrash) {
     EXPECT_TRUE(enemy->has<KineticComponent>());
     EXPECT_FALSE(enemy->has<TileComponent>());
     EXPECT_EQ(recorder.count, 0);
+}
+
+TEST(EnemyKillTest, ShellKickSeedsAnimationFrameZeroImmediately) {
+    ScoreRecorder recorder;
+    WorldScope scope;
+    setUpEnemySystem(scope.world, &recorder);
+    ECS::Entity* enemy = makeEnemy(scope.world, Enemy::GREEN_TURTLE_SHELL);
+    enemy->get<TextureComponent>()->textureId_ = TextureId::G_TURLE_SHELL_STAND_1;
+
+    emitKill(scope.world, enemy, false);
+
+    auto anim = enemy->get<AnimationComponent>();
+    ASSERT_TRUE(anim);
+    ASSERT_FALSE(anim->textures.empty());
+    EXPECT_EQ(anim->textures.front(), TextureId::G_TURLE_SHELL_MOVE_1);
+    EXPECT_EQ(anim->counter, 0);
+    auto texture = enemy->get<TextureComponent>();
+    ASSERT_TRUE(texture);
+    EXPECT_EQ(texture->textureId_, TextureId::G_TURLE_SHELL_MOVE_1);
+    EXPECT_TRUE(enemy->get<TurtleShellComponent>()->isMoving_);
+}
+
+TEST(EnemyKillTest, ShellKickHoldsFrameZeroForDurationPlusOneTicks) {
+    ScoreRecorder recorder;
+    WorldScope scope;
+    setUpEnemySystem(scope.world, &recorder);
+    scope.world->registerSystem(new AnimationSystem());
+    ECS::Entity* enemy = makeEnemy(scope.world, Enemy::GREEN_TURTLE_SHELL);
+    enemy->get<TextureComponent>()->textureId_ = TextureId::G_TURLE_SHELL_STAND_1;
+
+    emitKill(scope.world, enemy, false);
+
+    auto anim = enemy->get<AnimationComponent>();
+    ASSERT_TRUE(anim);
+    ASSERT_EQ(anim->duration, 8);
+    auto texture = enemy->get<TextureComponent>();
+    ASSERT_TRUE(texture);
+
+    for (int i = 0; i < 8; ++i) {
+        scope.world->tick(0.0f);
+        EXPECT_EQ(texture->textureId_, TextureId::G_TURLE_SHELL_MOVE_1);
+        EXPECT_EQ(anim->counter, i + 1);
+    }
+
+    scope.world->tick(0.0f);
+    EXPECT_EQ(texture->textureId_, TextureId::G_TURLE_SHELL_MOVE_2);
+    EXPECT_EQ(anim->counter, 0);
+}
+
+TEST(EnemyKillTest, TartossoJumpKillSeedsAnimationFrameZeroImmediately) {
+    ScoreRecorder recorder;
+    WorldScope scope;
+    setUpEnemySystem(scope.world, &recorder);
+    ECS::Entity* enemy = makeEnemy(scope.world, Enemy::TARTOSSO);
+    enemy->assign<TartossoComponent>(Enemy::TartossoState::LIVE);
+    enemy->get<TextureComponent>()->textureId_ = TextureId::TARTOSSO_1;
+
+    emitKill(scope.world, enemy, false);
+
+    auto tartosso = enemy->get<TartossoComponent>();
+    ASSERT_TRUE(tartosso);
+    EXPECT_EQ(tartosso->tartossoState, Enemy::TartossoState::DEAD);
+    EXPECT_FALSE(enemy->has<WalkComponent>());
+    auto anim = enemy->get<AnimationComponent>();
+    ASSERT_TRUE(anim);
+    ASSERT_FALSE(anim->textures.empty());
+    EXPECT_EQ(anim->textures.front(), TextureId::TARTOSSO_D_1);
+    EXPECT_EQ(anim->counter, 0);
+    EXPECT_FALSE(anim->loop);
+    auto texture = enemy->get<TextureComponent>();
+    ASSERT_TRUE(texture);
+    EXPECT_EQ(texture->textureId_, TextureId::TARTOSSO_D_1);
+}
+
+TEST(EnemyKillTest, TartossoJumpKillHoldsFrameZeroForDurationPlusOneTicks) {
+    ScoreRecorder recorder;
+    WorldScope scope;
+    setUpEnemySystem(scope.world, &recorder);
+    scope.world->registerSystem(new AnimationSystem());
+    ECS::Entity* enemy = makeEnemy(scope.world, Enemy::TARTOSSO);
+    enemy->assign<TartossoComponent>(Enemy::TartossoState::LIVE);
+    enemy->get<TextureComponent>()->textureId_ = TextureId::TARTOSSO_1;
+
+    emitKill(scope.world, enemy, false);
+
+    auto anim = enemy->get<AnimationComponent>();
+    ASSERT_TRUE(anim);
+    ASSERT_EQ(anim->duration, 16);
+    auto texture = enemy->get<TextureComponent>();
+    ASSERT_TRUE(texture);
+
+    for (int i = 0; i < 16; ++i) {
+        scope.world->tick(0.0f);
+        EXPECT_EQ(texture->textureId_, TextureId::TARTOSSO_D_1);
+        EXPECT_EQ(anim->counter, i + 1);
+    }
+
+    scope.world->tick(0.0f);
+    EXPECT_EQ(texture->textureId_, TextureId::TARTOSSO_D_2);
+    EXPECT_EQ(anim->counter, 0);
 }
