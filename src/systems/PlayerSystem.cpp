@@ -256,6 +256,12 @@ void PlayerSystem::setAnimation(Entity *playerEntity, PlayerState state) {
                 break;
         }
 
+        if (auto anim = playerEntity->get<AnimationComponent>()) {
+            if (!anim->textures.empty() && playerEntity->has<TextureComponent>()) {
+                playerEntity->get<TextureComponent>()->textureId_ = anim->textures.front();
+            }
+        }
+
         if (playerEntity->has<SuperComponent>() || playerEntity->has<SuperFlameComponent>()) {
             playerEntity->get<TextureComponent>()->h = GAME_TILE_SIZE * 2;
             playerEntity->get<TextureComponent>()->w = GAME_TILE_SIZE;

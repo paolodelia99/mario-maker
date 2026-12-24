@@ -319,7 +319,7 @@ struct AnimationComponent {
                 bool loop = true
     ) : textures{std::move(textures)},
         duration{duration},
-        counter{duration},
+        counter{0},
         flipH{flipH},
         flipV{flipV},
         loop{loop} {}
