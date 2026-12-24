@@ -705,12 +705,17 @@ namespace ECS
         */
         void unsubscribeAll(void* subscriber)
         {
-            for (auto kv : subscribers)
+            auto it = subscribers.begin();
+            while (it != subscribers.end())
             {
-                kv.second.erase(std::remove(kv.second.begin(), kv.second.end(), subscriber), kv.second.end());
-                if (kv.second.size() == 0)
+                it->second.erase(std::remove(it->second.begin(), it->second.end(), subscriber), it->second.end());
+                if (it->second.empty())
                 {
-                    subscribers.erase(kv.first);
+                    it = subscribers.erase(it);
+                }
+                else
+                {
+                    ++it;
                 }
             }
         }
