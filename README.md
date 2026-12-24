@@ -11,6 +11,8 @@ The main architectural/design pattern used to build the game is the [ECS](https:
 - [Quick Start](#quick-start)
 - [Libraries Used](#libraries-used)  
 - [Creating your own map](#creating-your-own-map)
+- [Regenerating World 1 assets](#regenerating-world-1-assets)
+- [Tests](#tests)
 - [Contributing](#Contributing)
 
 # Quick start 
@@ -29,9 +31,18 @@ If you're using **CLion** I've included the `./idea` folder, which can help you 
 
 ## Run the game
 
-    path_to_build/mario_maker <path_map_to_load>
+From the build folder, running the game without an argument loads the default World 1-1 map:
 
-Where the `path_map_to_load` is relative to the build folder. So, for example, it could be `../assets/maps/playground_world.tmx`.
+    ./mario_maker
+
+`path_map_to_load` is optional and is relative to the build folder. For example, to run another map explicitly:
+
+    ./mario_maker ../assets/maps/world_1_2.tmx
+
+Available maps in `assets/maps/` are:
+
+- `world_1_1.tmx` (default), `world_1_2.tmx`, `world_1_3.tmx` - the World 1 sequence. Completing 1-1 (flagpole/castle) loads 1-2, completing 1-2 loads 1-3, and completing 1-3 returns to the menu. In 1-2, pipes lead to the underground bonus rooms, and the Warp Zone pipes skip to 1-3.
+- `map_1.tmx`, `playground_world.tmx` - legacy maps.
 
 ## Commands
 
@@ -40,6 +51,7 @@ The first player's commands are:
   - `↑ ↓ ← →`: to move the player (`↑` is for jump)
   - `z` for shooting the fireball we mario is Flame mode
   - `left_shift` for sprinting
+  - Pipe entry: stand on top of a vertical pipe and press/hold `↓`, or press/hold `→` against the mouth of a horizontal pipe. Release the other direction keys first so the movement input is clean.
 
 The second player's commands are:
 
@@ -141,23 +153,58 @@ pop out the piranha plant from the pipe
 - a **Bricks layer**: the ***object layer*** which wraps all the brick tiles of the graphics layer, making them collidable entities.
 - a **Square Bricks layer**: the ***object layer*** which wraps all the square bricks tiles of the graphics layer, making them collidable entities.
 - a **Question Block layer**:  the ***object layer*** which wraps all the question mark tiles of the graphics layer, making them collidable entities.
-The additional properties that an object, in this layer, can have are the following:
+The additional properties that an object, in this layer, can have are the following (explicit bool properties are recommended):
     - **coins**: bool prop which when is true means that the question mark block have a coin in it
     - **super_mario_mushroom**: bool prop which when is true means that the question mark block have the super mario mushroom in it
-    - **flame_mushroom**: bool prop which when is true means that the question mark block have the flame mushroom/flower in it
+    - **flame_mushroom**: bool prop which when is true means that the question mark block have the flame mushroom/flower in it. If Mario is small when he hits the block it spawns a Super Mushroom; if he is already Super/Flame/Mega it spawns a Fire Flower
     - **mega_mushroom**: bool prop which when is true means that the question mark block have the mega mushroom in it
     - **one_up_mushroom** bool prop which when is true means that the question mark block have the one up mushroom in it
     
 ![coins layer](assets/readme/coins_layer.png)
 
+- a **Portals layer** (`portals`): the ***object layer*** which describes pipe warps and inter-map warps. Portal objects are never solid, never drawn, and their TMX rectangles are scaled exactly by 2 to game pixels (they are not rounded to the 32 px tile grid). Each object can have these properties:
+  - **id** (string, required, unique per map): portal identifier used as a warp target
+  - **target_portal** (string): destination portal `id`. For an intra-map warp this must name another portal in the same map (normally a `trigger=false` destination marker). For an inter-map warp it may be empty to use the destination map's default spawn, or name a portal `id` in the target map
+  - **target_map** (string, optional): target `.tmx` path for an inter-map warp. Empty means the same map. Relative paths resolve against the directory of the current map (a bare filename such as `world_1_3.tmx` or a path such as `../maps/other.tmx`); absolute paths are used as-is. If the resolved target equals the current map, it is treated as intra-map
+  - **direction** (string): input that triggers the portal: `down` (default; requires standing on the ground and pressing/holding Down), `right` (press/hold Right), `left` (press/hold Left), or `touch` (any contact)
+  - **trigger** (bool, default `true`): `false` marks a destination-only marker that is never re-triggered as an entrance
+  - **exit_mode** (string, default `place`): `place` puts the player at the marker's top-left; `emerge` slides the player out of the destination pipe
+  - **exit_direction** (string, default `up`): direction used by the `emerge` slide (`up`, `down`, `left`, `right`)
+  
+  Example pipes: a vertical pipe entrance uses a small `down` trigger sitting on the pipe top, a destination uses a `trigger=false` marker with `exit_mode=place` (for an interior warp) or `exit_mode=emerge` (to rise out of a pipe). Horizontal pipe mouths use a `right`/`left` trigger overlapping the mouth and an `emerge` marker with the matching exit direction.
+
+- **Objects layer** additions for World 1:
+  - `type=CASTLE`: non-solid walk-through castle backdrop; also used by the end-of-level flag sequence as the castle door target
+  - `type=MOVING_PLATFORM`: solid moving lift. Properties: **axis** (`vertical` or `horizontal`, default `vertical`), **range_tiles** (int, default `3`, travel distance in tiles) and **speed** (float, default `0.8`, game pixels per physics tick). A 3-tile object (TMX 48x16) uses the 3-tile lift sprite; a 4-tile object (TMX 64x16) uses the 4-tile lift sprite
+  - `type=FINAL_FLAG_POLE`: ends the level; after Mario slides down the pole, walks to the nearest `CASTLE` to its right (or left when `left=true`), the map's `next_map` is loaded
+
 The additional props that the map itself must have are:
 
 - **spawn_mario_x**: the x coordinate (an **int**) of the position on the map where to spawn the first player (who is Mario) 
 - **spawn_mario_y**: the y coordinate (an **int**) of the position on the map where to spawn the first player 
+- **next_map** (optional, string): map to load after completing the flagpole/castle sequence. Relative paths resolve against the directory of the current map (same rules as `target_map`). When omitted or empty, completing the level returns to the main menu (as in `world_1_3.tmx`)
 
 For those who don't know the (0, 0) position is the square at the top left, and the x increases by going on the right 
 while y increases by going down.
 So you have to choose the spawn position according to that coordinate system.
+
+# Regenerating World 1 assets
+
+The three World 1 maps, the extras sprite atlas (castle and lifts) and the pipe traversal sound are generated deterministically from the tracked reference images by Python 3 scripts (using ImageMagick `magick`, falling back to `convert`) and can be verified or regenerated from the repository root:
+
+- `python3 scripts/convert_world1_maps.py` regenerates `assets/maps/world_1_1.tmx`, `assets/maps/world_1_2.tmx`, and `assets/maps/world_1_3.tmx` and runs the map validations. Add `--check` to validate and compare generated bytes against the committed maps without modifying any files.
+- `python3 scripts/build_world1_sprites.py` regenerates `assets/tilesets/world1-objects.png` (castle and lift sprites). Add `--check` to verify the committed PNG matches the generated bytes.
+- `python3 scripts/generate_pipe_sound.py` regenerates `assets/audio/sounds/smb_pipe.wav` (pipe traversal sound). Add `--check` to verify the committed WAV matches the generated bytes.
+
+# Tests
+
+The project has a headless GoogleTest suite plus CTest checks for the generated World 1 maps and sprites. Tests never open a window, audio device, or GPU texture. From the repository root:
+
+    cmake -S . -B build
+    cmake --build build -j
+    ctest --test-dir build --output-on-failure
+
+Configure with `-DBUILD_TESTING=OFF` for a game-only build (skips GoogleTest and the test targets). If tmxlite is installed in a non-standard location, pass `-DTMXLITE_INCLUDE_DIR=... -DTMXLITE_LIBRARIES=...` at configure time.
 
 # Contributing
 
