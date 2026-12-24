@@ -107,6 +107,85 @@ void expectSingleMapBasics(LoadedTmx& tmx,
     }
 }
 
+Rectangle tileRect(int x, int y, int w, int h) {
+    const float tile = static_cast<float>(GAME_TILE_SIZE);
+    return Rectangle{x * tile, y * tile, w * tile, h * tile};
+}
+
+const std::map<std::string, std::vector<Rectangle>>& expectedCameraRegionsByMap() {
+    static const std::map<std::string, std::vector<Rectangle>> regions{
+            {"world_1_1.tmx", {tileRect(0, 0, 211, 15), tileRect(48, 15, 16, 15)}},
+            {"world_1_2.tmx", {tileRect(0, 0, 16, 15), tileRect(0, 17, 192, 13),
+                               tileRect(157, 0, 35, 15), tileRect(96, 30, 16, 15)}},
+            {"world_1_3.tmx", {tileRect(0, 0, 164, 15)}},
+    };
+    return regions;
+}
+
+bool pointInRegion(float x, float y, const Rectangle& region) {
+    return x >= region.x && x < region.x + region.width &&
+           y >= region.y && y < region.y + region.height;
+}
+
+void expectPointCoveredOnce(const std::vector<Rectangle>& regions, float x, float y,
+                            const std::string& label) {
+    int matches = 0;
+    for (const Rectangle& region : regions) {
+        if (pointInRegion(x, y, region)) {
+            ++matches;
+        }
+    }
+    EXPECT_EQ(matches, 1) << label << " at (" << x << ", " << y << ")";
+}
+
+void expectCameraRegionsAndCoverage(LoadedTmx& tmx, const std::string& file) {
+    const std::vector<Rectangle>& expected = expectedCameraRegionsByMap().at(file);
+    std::vector<Rectangle> regions;
+    int propertiesCount = 0;
+    for (ECS::Entity* ent : tmx.world->each<MapPropertiesComponent>()) {
+        ++propertiesCount;
+        regions = ent->get<MapPropertiesComponent>()->cameraRegions;
+    }
+    EXPECT_EQ(propertiesCount, 1);
+    ASSERT_EQ(regions.size(), expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_FLOAT_EQ(regions[i].x, expected[i].x) << "region " << i;
+        EXPECT_FLOAT_EQ(regions[i].y, expected[i].y) << "region " << i;
+        EXPECT_FLOAT_EQ(regions[i].width, expected[i].width) << "region " << i;
+        EXPECT_FLOAT_EQ(regions[i].height, expected[i].height) << "region " << i;
+    }
+
+    const Vector2 spawn = tmx.map.getSpawnPositionP1();
+    const float spawnX = spawn.x * GAME_TILE_SIZE;
+    const float spawnY = spawn.y * GAME_TILE_SIZE;
+    expectPointCoveredOnce(regions, spawnX, spawnY, "default spawn point");
+    expectPointCoveredOnce(regions, spawnX + 16.0f, spawnY + 16.0f,
+                           "default spawn player center");
+
+    for (ECS::Entity* ent : tmx.world->each<PortalComponent>()) {
+        ASSERT_TRUE(ent->has<AABBComponent>());
+        const Rectangle box = ent->get<AABBComponent>()->collisionBox_;
+        const std::string id = ent->get<PortalComponent>()->id;
+        expectPointCoveredOnce(regions, box.x + box.width / 2.0f,
+                               box.y + box.height / 2.0f, "portal " + id + " center");
+    }
+
+    int poleCount = 0;
+    for (ECS::Entity* ent : tmx.world->each<ObjectComponent>()) {
+        if (ent->get<ObjectComponent>()->type != Object::Type::FINAL_FLAG_POLE) {
+            continue;
+        }
+        ++poleCount;
+        ASSERT_TRUE(ent->has<AABBComponent>());
+        const Rectangle box = ent->get<AABBComponent>()->collisionBox_;
+        expectPointCoveredOnce(regions, box.x + box.width / 2.0f,
+                               box.y + box.height / 2.0f, "flagpole center");
+        expectPointCoveredOnce(regions, box.x + box.width / 2.0f,
+                               box.y + box.height, "flagpole base");
+    }
+    EXPECT_EQ(poleCount, 1);
+}
+
 int countQuestionBlocks(ECS::World* world) {
     int count = 0;
     for (ECS::Entity* ent : world->each<QuestionBlockComponent>()) {
@@ -567,6 +646,14 @@ TEST_F(World1Maps, DimensionsSpawnAndNextMapMatchSpec) {
     }
 }
 
+TEST_F(World1Maps, CameraRegionsMatchExpectedRectsAndCoverGameplayPoints) {
+    auto loaded = loadAllWorlds();
+    for (const auto& entry : loaded) {
+        SCOPED_TRACE(entry.first);
+        expectCameraRegionsAndCoverage(*entry.second, entry.first);
+    }
+}
+
 TEST_F(World1Maps, BlockCoinEnemyAndPiranhaCountsMatchSpec) {
     auto loaded = loadAllWorlds();
     struct Expected {
@@ -656,6 +743,16 @@ TEST_F(World1Maps, AllArrivalRectsAndDefaultSpawnsAreSolidFreeAndTriggersClear) 
 TEST_F(World1Maps, StandaloneWorld12MapLoadsAndValidates) {
     LoadedTmx tmx(assetMapPath("world_1_2.tmx"));
     expectSingleMapBasics(tmx, "world_1_3.tmx", 192, 45, 6.0f, 12.0f);
+    expectCameraRegionsAndCoverage(tmx, "world_1_2.tmx");
+
+    for (int row = 0; row < 15; ++row) {
+        for (int col = 16; col <= 21; ++col) {
+            EXPECT_EQ(tmx.map.getBackgroundLayer()[col][row], 613u)
+                    << "sky padding at (" << col << ", " << row << ")";
+            EXPECT_EQ(tmx.map.getGraphicsLayer()[col][row], 0u)
+                    << "graphics padding at (" << col << ", " << row << ")";
+        }
+    }
 
     EXPECT_EQ(countQuestionBlocks(tmx.world), 5);
     EXPECT_EQ(countCoinObjects(tmx.world), 34);
@@ -681,6 +778,7 @@ TEST_F(World1Maps, StandaloneWorld12MapLoadsAndValidates) {
 TEST_F(World1Maps, StandaloneWorld13MapLoadsAndValidates) {
     LoadedTmx tmx(assetMapPath("world_1_3.tmx"));
     expectSingleMapBasics(tmx, "", 164, 15, 6.0f, 12.0f);
+    expectCameraRegionsAndCoverage(tmx, "world_1_3.tmx");
 
     EXPECT_EQ(countQuestionBlocks(tmx.world), 1);
     EXPECT_EQ(countCoinObjects(tmx.world), 23);

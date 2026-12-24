@@ -5,9 +5,62 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <sstream>
 #include <Constants.h>
 #include "../include/GameMap.h"
 #include "../include/Log.h"
+
+namespace {
+
+std::string trimCopy(const std::string& text) {
+    const size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return "";
+    }
+    const size_t last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
+}
+
+std::vector<Rectangle> parseCameraRegions(const std::string& raw) {
+    std::vector<Rectangle> regions;
+    std::stringstream entries(raw);
+    std::string entry;
+    while (std::getline(entries, entry, ';')) {
+        entry = trimCopy(entry);
+        if (entry.empty()) {
+            continue;
+        }
+        std::stringstream fields(entry);
+        std::string field;
+        std::vector<int> values;
+        while (std::getline(fields, field, ',')) {
+            field = trimCopy(field);
+            try {
+                size_t consumed = 0;
+                const int value = std::stoi(field, &consumed);
+                if (consumed != field.size()) {
+                    throw std::invalid_argument("trailing characters");
+                }
+                values.push_back(value);
+            } catch (const std::exception&) {
+                values.clear();
+                break;
+            }
+        }
+        if (values.size() != 4 || values[2] <= 0 || values[3] <= 0) {
+            Log::warn("Ignoring invalid camera_regions entry: %s", entry.c_str());
+            continue;
+        }
+        regions.push_back(Rectangle{
+                static_cast<float>(values[0] * GAME_TILE_SIZE),
+                static_cast<float>(values[1] * GAME_TILE_SIZE),
+                static_cast<float>(values[2] * GAME_TILE_SIZE),
+                static_cast<float>(values[3] * GAME_TILE_SIZE)});
+    }
+    return regions;
+}
+
+} // namespace
 
 std::string resolveMapPath(const std::string& currentMapPath, const std::string& target) {
     if (target.empty()) {
@@ -31,6 +84,7 @@ GameMap::GameMap(std::string filename)
     texturesLoaded_ = false;
     spawnPositionP1_ = {0.0f, 0.0f};
     spawnPostionP2_ = {0.0f, 0.0f};
+    cameraRegions_.clear();
 }
 
 GameMap::~GameMap() {
@@ -67,7 +121,7 @@ void GameMap::loadMap(ECS::World* world, bool loadTextures) {
 
         ECS::Entity* mapProperties = world->create();
         mapProperties->assign<MapPropertiesComponent>(
-                MapPropertiesComponent{resolveMapPath(name, nextMapRaw_)});
+                MapPropertiesComponent{resolveMapPath(name, nextMapRaw_), cameraRegions_});
 
         // Load layers
         std::set<unsigned int> usedTiles = loadLayers(map.getLayers(), world);
@@ -103,6 +157,7 @@ void GameMap::loadMapBasicInfo(const tmx::Vector2u &orientation) {
 void GameMap::loadProperties(const std::vector<tmx::Property> properties) {
     Vector2 marioSpawn = {0.0f, 0.0f};
     nextMapRaw_.clear();
+    cameraRegions_.clear();
     for (const tmx::Property& property : properties)
     {
         if (property.getName() == "spawn_mario_x") {
@@ -112,6 +167,8 @@ void GameMap::loadProperties(const std::vector<tmx::Property> properties) {
             marioSpawn.y = property.getIntValue();
         } else if (property.getName() == "next_map" && property.getType() == tmx::Property::Type::String) {
             nextMapRaw_ = property.getStringValue();
+        } else if (property.getName() == "camera_regions" && property.getType() == tmx::Property::Type::String) {
+            cameraRegions_ = parseCameraRegions(property.getStringValue());
         }
     }
 

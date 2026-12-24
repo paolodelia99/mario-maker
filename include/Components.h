@@ -137,6 +137,7 @@ struct PortalComponent {
 
 struct MapPropertiesComponent {
     std::string nextMap;
+    std::vector<Rectangle> cameraRegions;
 };
 
 struct TransitionRequestComponent {

@@ -241,6 +241,31 @@ TEST_F(GameMapTest, HeadlessLoadCreatesNonSolidPortalsAndResolvedMaps) {
     EXPECT_EQ(nextMap, resolvedSibling(fixture.path(), "next_world.tmx"));
 }
 
+TEST_F(GameMapTest, ParsesCameraRegionsPropertyIntoGamePixels) {
+    WorldScope scope;
+    TempFixture fixture("camera_regions");
+    const std::string extraMapProps =
+            R"XML(  <property name="camera_regions" type="string" value="0,0,10,5;2,6,8,4"/>
+)XML";
+    fixture.write(extraMapProps, "");
+
+    GameMap map(fixture.path());
+    map.loadMap(scope.world, false);
+
+    ECS::Entity* propsEntity = scope.world->findFirst<MapPropertiesComponent>();
+    ASSERT_NE(propsEntity, nullptr);
+    auto props = propsEntity->get<MapPropertiesComponent>();
+    ASSERT_EQ(props->cameraRegions.size(), 2u);
+    EXPECT_FLOAT_EQ(props->cameraRegions[0].x, 0.0f);
+    EXPECT_FLOAT_EQ(props->cameraRegions[0].y, 0.0f);
+    EXPECT_FLOAT_EQ(props->cameraRegions[0].width, 320.0f);
+    EXPECT_FLOAT_EQ(props->cameraRegions[0].height, 160.0f);
+    EXPECT_FLOAT_EQ(props->cameraRegions[1].x, 64.0f);
+    EXPECT_FLOAT_EQ(props->cameraRegions[1].y, 192.0f);
+    EXPECT_FLOAT_EQ(props->cameraRegions[1].width, 256.0f);
+    EXPECT_FLOAT_EQ(props->cameraRegions[1].height, 128.0f);
+}
+
 TEST_F(GameMapTest, TargetMapEqualsCurrentFileSelfWarp) {
     WorldScope scope;
     TempFixture fixture("self_warp");
@@ -328,6 +353,10 @@ TEST_F(GameMapTest, LegacyEntitiesUnchangedByHeadlessFlag) {
     const Vector2 spawnP2 = map.getSpawnPositionP2();
     EXPECT_FLOAT_EQ(spawnP2.x, 0.0f);
     EXPECT_FLOAT_EQ(spawnP2.y, 10.0f);
+
+    ECS::Entity* mapProperties = scope.world->findFirst<MapPropertiesComponent>();
+    ASSERT_NE(mapProperties, nullptr);
+    EXPECT_TRUE(mapProperties->get<MapPropertiesComponent>()->cameraRegions.empty());
 }
 
 TEST_F(GameMapTest, CastleObjectIsNonSolidWithCastleTexture) {

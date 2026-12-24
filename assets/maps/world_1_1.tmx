@@ -5,6 +5,7 @@
   <property name="spawn_mario_y" type="int" value="12" />
   <property name="next_map" type="string" value="world_1_2.tmx" />
   <property name="level_name" type="string" value="WORLD 1-1" />
+  <property name="camera_regions" type="string" value="0,0,211,15;48,15,16,15" />
  </properties>
  <tileset firstgid="1" name="mapTiles-2" tilewidth="16" tileheight="16" tilecount="812" columns="29">
   <image source="../tilesets/tiles-2.png" width="464" height="448" />

@@ -45,6 +45,7 @@ LEVEL_META = {
         "spawn_y": 12,
         "next_map": "world_1_2.tmx",
         "level_name": "WORLD 1-1",
+        "camera_regions": ((0, 0, 211, 15), (48, 15, 16, 15)),
     },
     "1-2": {
         "width": 192,
@@ -53,6 +54,7 @@ LEVEL_META = {
         "spawn_y": 12,
         "next_map": "world_1_3.tmx",
         "level_name": "WORLD 1-2",
+        "camera_regions": ((0, 0, 16, 15), (0, 17, 192, 13), (157, 0, 35, 15), (96, 30, 16, 15)),
     },
     "1-3": {
         "width": 164,
@@ -61,6 +63,7 @@ LEVEL_META = {
         "spawn_y": 12,
         "next_map": None,
         "level_name": "WORLD 1-3",
+        "camera_regions": ((0, 0, 164, 15),),
     },
 }
 EXPECTED_TILE_DIMS = {key: (meta["width"], meta["height"]) for key, meta in LEVEL_META.items()}
@@ -569,7 +572,7 @@ def is_sky_region(level_key: str, col: int, row: int) -> bool:
     if level_key == "1-1":
         return row < 15
     if level_key == "1-2":
-        return row < 15 and (col <= 15 or col >= 157)
+        return row < 15 and (col <= 21 or col >= 157)
     return True
 
 
@@ -890,6 +893,28 @@ def build_portal_layer(level_key: str) -> tuple[list[dict], list[dict]]:
     return objects, portals
 
 
+def camera_regions_property(regions) -> str:
+    return ";".join(f"{x},{y},{w},{h}" for x, y, w, h in regions)
+
+
+def parse_camera_regions_property(raw: str) -> list[tuple[int, int, int, int]]:
+    regions: list[tuple[int, int, int, int]] = []
+    if not raw:
+        return regions
+    for entry in raw.split(";"):
+        if not entry:
+            raise ValueError("camera_regions contains an empty entry")
+        fields = entry.split(",")
+        if len(fields) != 4:
+            raise ValueError(f"camera_regions entry {entry!r} has {len(fields)} fields")
+        try:
+            values = tuple(int(field) for field in fields)
+        except ValueError as exc:
+            raise ValueError(f"camera_regions entry {entry!r} is not integer") from exc
+        regions.append(values)  # type: ignore[arg-type]
+    return regions
+
+
 def build_level(
     level_key: str,
     raw_grid: list[list[bytes]],
@@ -967,6 +992,7 @@ def build_level(
         "spawn": (meta["spawn_x"], meta["spawn_y"]),
         "next_map": meta["next_map"],
         "level_name": meta["level_name"],
+        "camera_regions": list(meta["camera_regions"]),
         "tile_layers": {"background": background, "graphics": graphics},
         "object_groups": object_groups,
         "portals": portals,
@@ -1009,6 +1035,12 @@ def serialize_level(data: dict) -> bytes:
     if data["next_map"]:
         add_property(properties, "next_map", "string", data["next_map"])
     add_property(properties, "level_name", "string", data["level_name"])
+    add_property(
+        properties,
+        "camera_regions",
+        "string",
+        camera_regions_property(data["camera_regions"]),
+    )
 
     tileset = ET.SubElement(
         root,
@@ -1446,6 +1478,66 @@ def validate_level(level_key: str, data: dict, all_levels: dict[str, dict]) -> N
         raise ValueError(
             f"{level_key}: no CASTLE to the right of the flagpole has bottom 416: {right_castles}"
         )
+
+    # Camera regions: serialized property parses to in-bounds, non-overlapping
+    # rectangles, and every gameplay anchor lies inside exactly one region.
+    regions_text = camera_regions_property(data["camera_regions"])
+    camera_regions = parse_camera_regions_property(regions_text)
+    if camera_regions != [tuple(region) for region in data["camera_regions"]]:
+        raise ValueError(
+            f"{level_key}: camera_regions round-trip mismatch: {camera_regions!r} vs "
+            f"{data['camera_regions']!r}"
+        )
+    for region in camera_regions:
+        rx, ry, rw, rh = region
+        if rw <= 0 or rh <= 0 or rx < 0 or ry < 0 or rx + rw > meta["width"] or ry + rh > meta["height"]:
+            raise ValueError(
+                f"{level_key}: camera region {region} is out of bounds for "
+                f"{meta['width']}x{meta['height']}"
+            )
+    for index, first in enumerate(camera_regions):
+        for second in camera_regions[index + 1:]:
+            if overlap_area(
+                (float(first[0]), float(first[1]), float(first[2]), float(first[3])),
+                (float(second[0]), float(second[1]), float(second[2]), float(second[3])),
+            ) > 0.0:
+                raise ValueError(
+                    f"{level_key}: camera regions {first} and {second} overlap"
+                )
+    region_boxes = [
+        (rx * 32.0, ry * 32.0, rw * 32.0, rh * 32.0)
+        for rx, ry, rw, rh in camera_regions
+    ]
+
+    def check_point_in_one_region(x: float, y: float, label: str) -> None:
+        containing = [
+            box for box in region_boxes
+            if box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3]
+        ]
+        if len(containing) != 1:
+            raise ValueError(
+                f"{level_key}: {label} at ({x:.1f}, {y:.1f}) lies in "
+                f"{len(containing)} camera regions"
+            )
+
+    spawn_point = (data["spawn"][0] * 32.0, data["spawn"][1] * 32.0)
+    check_point_in_one_region(spawn_point[0], spawn_point[1], "default spawn point")
+    check_point_in_one_region(
+        spawn_point[0] + 16.0, spawn_point[1] + 16.0, "default spawn player center"
+    )
+    for portal in data["portals"]:
+        px, py, pw, ph = portal["rect"]
+        check_point_in_one_region(
+            px + pw / 2.0, py + ph / 2.0, f"portal {portal['id']!r} center"
+        )
+    pole_height = 304.0
+    pole_width = 16.0
+    pole_center_x = pole_left + pole_width / 2.0
+    pole_top = pole_bottom - pole_height
+    check_point_in_one_region(
+        pole_center_x, pole_top + pole_height / 2.0, "flagpole center"
+    )
+    check_point_in_one_region(pole_center_x, pole_bottom, "flagpole base")
 
     # Lifts: swept AABB across 17 samples must not touch static solids.
     for obj in objects_layer:

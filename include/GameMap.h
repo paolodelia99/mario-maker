@@ -98,6 +98,7 @@ private:
     Vector2 spawnPostionP2_;
     std::map<unsigned int, TileTexture> mapTextureTable_;
     std::string nextMapRaw_;
+    std::vector<Rectangle> cameraRegions_;
     bool texturesLoaded_ = false;
 };
 

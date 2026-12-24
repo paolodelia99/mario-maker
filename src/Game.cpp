@@ -233,17 +233,19 @@ void Game::initWorld(const std::string& spawnPortalId) {
     // tick shows the player immediately.
     if (auto* leadPlayer = world_->findFirst<PlayerComponent, AABBComponent, LeadCameraComponent>()) {
         auto playerAABB = leadPlayer->get<AABBComponent>();
-        const float halfW = screenWidth_ / 2.0f;
-        const float halfH = screenHeight_ / 2.0f;
-        const float maxX = static_cast<float>(pMap_->getPixelWidth()) - halfW;
-        const float maxY = static_cast<float>(pMap_->getPixelHeight()) - halfH;
-        float targetX = playerAABB->getCenterX();
-        float targetY = playerAABB->top();
-        if (targetX < halfW) targetX = halfW;
-        else if (targetX > maxX) targetX = maxX;
-        if (targetY < halfH) targetY = halfH;
-        else if (targetY > maxY) targetY = maxY;
-        camComponent->camera.target = Vector2{targetX, targetY};
+        std::vector<Rectangle> regions;
+        if (auto* mapProperties = world_->findFirst<MapPropertiesComponent>()) {
+            regions = mapProperties->get<MapPropertiesComponent>()->cameraRegions;
+        }
+        const Vector2 initialTarget{playerAABB->getCenterX(), playerAABB->top()};
+        camComponent->camera.target = clampCameraTarget(
+                initialTarget,
+                playerAABB->collisionBox_,
+                regions,
+                static_cast<float>(screenWidth_),
+                static_cast<float>(screenHeight_),
+                static_cast<float>(pMap_->getPixelWidth()),
+                static_cast<float>(pMap_->getPixelHeight()));
     }
 
     cameraId_ = camera->getEntityId();
