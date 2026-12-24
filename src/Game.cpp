@@ -4,6 +4,7 @@
 
 #include "../include/Game.h"
 #include "../include/Log.h"
+#include "systems/PortalSystem.h"
 
 Game::Game(const char *mapName, const int screenWidth, const int screenHeight, bool secondPlayer)
 :run(true)
@@ -242,6 +243,7 @@ void Game::registerSystems() {
     world_->registerSystem(new IdsMapSystem());
     world_->registerSystem(new PhysicSystem());
     world_->registerSystem(new TileSystem());
+    world_->registerSystem(new PortalSystem());
     world_->registerSystem(new TimerSystem());
     world_->registerSystem(new FlagSystem());
     soundSystem_ = dynamic_cast<SoundSystem *>(world_->registerSystem(new SoundSystem()));

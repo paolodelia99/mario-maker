@@ -154,6 +154,20 @@ inline void submitTransitionRequest(ECS::World* world, const TransitionRequestCo
     }
 }
 
+struct PortalCooldownComponent { int ticksRemaining = 40; };
+
+struct PortalTransitComponent {
+    enum class Phase { ENTERING, EXITING };
+    Phase phase = Phase::ENTERING;
+    int ticks = 0;
+    int durationTicks = 20;
+    Vector2 startPosition{0.0f, 0.0f};
+    Vector2 endPosition{0.0f, 0.0f};
+    Vector2 originPosition{0.0f, 0.0f};
+    std::string targetPortalId;
+    std::string targetMapPath;
+};
+
 struct QuestionBlockComponent {
 
     QuestionBlockComponent() = default;
