@@ -701,15 +701,21 @@ namespace ECS
         }
 
         /**
-        * Unsubscribe from all events. Don't be afraid of the void pointer, just pass in your subscriber as normal.
+        * Unsubscribe from all events.
         */
-        void unsubscribeAll(void* subscriber)
+        template<typename T>
+        void unsubscribeAll(T* subscriber)
         {
+            if (subscriber == nullptr) return;
             auto it = subscribers.begin();
             while (it != subscribers.end())
             {
-                it->second.erase(std::remove(it->second.begin(), it->second.end(), subscriber), it->second.end());
-                if (it->second.empty())
+                auto& list = it->second;
+                list.erase(std::remove_if(list.begin(), list.end(),
+                    [subscriber](Internal::BaseEventSubscriber* entry) {
+                        return dynamic_cast<T*>(entry) == subscriber;
+                    }), list.end());
+                if (list.empty())
                 {
                     it = subscribers.erase(it);
                 }
