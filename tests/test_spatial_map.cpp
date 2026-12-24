@@ -20,6 +20,8 @@ TEST(IdsMap, IdsMapStoresAndClearsIdsAndBounds) {
 
     idsMap.set(9, -1, 0);
     idsMap.set(9, 4, 0);
+    idsMap.set(9, 0, -1);
+    idsMap.set(9, 0, 3);
     EXPECT_EQ(idsMap.get(0, 0), -1);
     EXPECT_EQ(idsMap.get(1, 2), 7);
 
@@ -112,6 +114,33 @@ TEST(IdsMap, IdsMapSystemIndexesSolidKineticEntitiesAndSkipsFrozen) {
     EXPECT_EQ(cellA.count(-1), 0u);
     EXPECT_EQ(map->get(2, 0), std::unordered_set<int>{-1});
     EXPECT_EQ(map->get(3, 0), std::unordered_set<int>{-1});
+}
+
+TEST(IdsMap, IdsMapSystemIndexesPartiallyOccupiedEdgeCellsForLargeBodies) {
+    WorldScope scope;
+
+    auto* idsMapEntity = scope.world->create();
+    idsMapEntity->assign<SpacialHashMapComponent>(10, 10);
+    idsMapEntity->assign<KineticEntitiesMapComponent>();
+
+    auto* body = scope.world->create();
+    body->assign<AABBComponent>(Rectangle{0.4f, 0.4f, 48.0f, 48.0f});
+    body->assign<KineticComponent>();
+    body->assign<SolidComponent>();
+
+    scope.world->registerSystem(new IdsMapSystem());
+    scope.world->tick(0.0f);
+
+    auto map = idsMapEntity->get<SpacialHashMapComponent>();
+    int id = static_cast<int>(body->getEntityId());
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            EXPECT_EQ(map->get(x, y).count(id), 1u)
+                << "at cell (" << x << "," << y << ")";
+        }
+    }
+    EXPECT_EQ(map->get(2, 0).count(id), 0u);
+    EXPECT_EQ(map->get(0, 2).count(id), 0u);
 }
 
 TEST(IdsMap, IdsMapSystemDoesNotKeepIdsInOldCellsAfterMove) {

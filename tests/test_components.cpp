@@ -96,6 +96,15 @@ TEST(ComponentsTest, BounceComponentSequenceAndReset) {
     EXPECT_EQ(bounce.getHeight(), -1);
 }
 
+TEST(ComponentsTest, BounceComponentReturnsZeroAfterSequenceExhausted) {
+    BounceComponent bounce;
+    for (int i = 0; i < 13; ++i) {
+        (void) bounce.getHeight();
+    }
+    EXPECT_TRUE(bounce.finished());
+    EXPECT_EQ(bounce.getHeight(), 0);
+}
+
 TEST(ComponentsTest, VerticalGrowComponentCycleAndFlip) {
     VerticalGrowComponent grow(2, true);
     EXPECT_TRUE(grow.isGoingUp());

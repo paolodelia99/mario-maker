@@ -208,6 +208,7 @@ struct LeftCollisionComponent {};
 struct BounceComponent {
 
     int getHeight() {
+        if (frames <= 0) return 0;
         frames--;
         return height[frames];
     }
@@ -521,8 +522,8 @@ struct IdsMapComponent {
     }
 
     void set(size_t entId, int x, int y) {
-        if (x < width_ && y < height_) {
-            idsMatrix_.at(x + y * width_) =  entId;
+        if (x >= 0 && y >= 0 && x < (int) width_ && y < (int) height_) {
+            idsMatrix_.at(x + y * (int) width_) =  entId;
         }
     }
 
