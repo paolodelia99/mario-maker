@@ -53,8 +53,8 @@ private:
         for (const Chunk& chunk : chunks) {
             BeginTextureMode(chunk.target);
             ClearBackground(BLANK);
-            const int endX = std::min(chunk.tileX + CHUNK_TILES, map_.getWidth());
-            const int endY = std::min(chunk.tileY + CHUNK_TILES, map_.getHeight());
+            const int endX = std::min(chunk.tileX + CHUNK_TILES, map_->getWidth());
+            const int endY = std::min(chunk.tileY + CHUNK_TILES, map_->getHeight());
             for (int i = chunk.tileX; i < endX; ++i) {
                 for (int j = chunk.tileY; j < endY; ++j) {
                     drawTile(i, j,
@@ -71,7 +71,7 @@ private:
     void renderOtherEntities(ECS::World *pWorld, float d);
 
 private:
-    GameMap map_;
+    GameMap* map_;
     std::vector<Chunk> backgroundChunks_;
     std::vector<Chunk> graphicsChunks_;
 };

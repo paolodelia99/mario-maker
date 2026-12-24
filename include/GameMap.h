@@ -18,6 +18,9 @@ class GameMap {
 public:
     GameMap(std::string filename);
 
+    GameMap(const GameMap&) = delete;
+    GameMap& operator=(const GameMap&) = delete;
+
     virtual ~GameMap();
 
     int getHeight() const;
@@ -44,7 +47,7 @@ public:
 
     unsigned int **getBackgroundLayer() const;
 
-    const std::map<unsigned int, TileTexture> &getTextureTable() const;
+    const std::map<unsigned int, TileTexture_> &getTextureTable() const;
 
     Texture2D getTexture(unsigned int id);
 
@@ -80,11 +83,11 @@ private:
     int height_;
     int width_;
     bool loaded_;
-    unsigned int** graphicsLayer_;
-    unsigned int** backgroundLayer_;
+    unsigned int** graphicsLayer_ = nullptr;
+    unsigned int** backgroundLayer_ = nullptr;
     Vector2 spawnPositionP1_;
     Vector2 spawnPostionP2_;
-    std::map<unsigned int, TileTexture> mapTextureTable_;
+    std::map<unsigned int, TileTexture_> mapTextureTable_;
 };
 
 

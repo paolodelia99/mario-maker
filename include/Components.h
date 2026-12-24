@@ -334,10 +334,9 @@ struct AnimationComponent {
 
 struct TileTexture_
 {
-    Texture2D texture;
-    int8_t id;
+    Texture2D texture{};
+    unsigned int id = 0;
 };
-typedef TileTexture_* TileTexture;
 
 struct TileComponent {};
 
