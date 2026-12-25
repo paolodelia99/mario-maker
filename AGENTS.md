@@ -32,7 +32,10 @@ Prerequisites:
 
 Because `include(CTest)` defaults `BUILD_TESTING` to `ON`, a plain configure
 also configures the tests and requires GoogleTest. For a game-only build pass
-`-DBUILD_TESTING=OFF`. From the repository root:
+`-DBUILD_TESTING=OFF`. When `CMAKE_BUILD_TYPE` is not provided, the root
+`CMakeLists.txt` defaults it to `Release` (the larger World 1 maps need
+optimized code for 60 FPS); pass `-DCMAKE_BUILD_TYPE=Debug` for a debug build.
+From the repository root:
 
 ```bash
 cmake -S . -B build -DBUILD_TESTING=OFF   # game-only; skips tests and GoogleTest
@@ -97,8 +100,9 @@ The headless test target `mario_maker_tests` lives in `tests/` and is built
 only when `BUILD_TESTING=ON`. It links `GTest::gtest_main`, Raylib (pure math
 only), explicitly listed logic systems (`TimerSystem`, `AnimationSystem`,
 `IdsMapSystem`, `ScoreSystem`, `CameraSystem`, `PhysicSystem`, `FlagSystem`,
-`PortalSystem`, `LiftSystem`, `PlayerLifecycleSystem`, `TileSystem`), and
-non-system sources `GameMap.cpp`, `Log.cpp`, `LevelTransition.cpp`. It defines
+`PortalSystem`, `LiftSystem`, `PlayerLifecycleSystem`, `TileSystem`,
+`PlayerSystem`), and non-system sources `GameMap.cpp`, `Log.cpp`,
+`LevelTransition.cpp`, `GameRules.cpp`. It defines
 `MARIO_MAKER_ASSETS_DIR` to the source tree's `assets/` so tests find the real
 World 1 maps independently of the CTest working directory. Tests only call
 `GameMap::loadMap(world, false)` (skips GPU texture loading); worlds are
@@ -111,12 +115,18 @@ Covered:
 - Core components, spatial hash, and map ID storage (`Components.h`)
 - `TimerSystem`, `AnimationSystem`, `IdsMapSystem`, `ScoreSystem`,
   `CameraSystem` (including `snap`), and `PhysicSystem` movement/collision
-- `FlagSystem` (active state machine, lowering, castle walk, `next_map` vs
-  menu return, missing flag/flagpole handling, winner blocked by pole base
-  block), `PortalSystem` (arrival rects, input matching, cooldown, intra-map
-  emerge/place, rollback, inter-map requests, Physic landing), `LiftSystem`
-  (bounded travel and rider carry), `PlayerLifecycleSystem` (pit/death restart
-  requests, flame-block spawn rule), `TileSystem` bounce/break rules
+- `FlagSystem` (active state machine, lowering, victory pose waiting for the
+  `STAGE_CLEAR` `SoundFinishedEvent` with 900-tick fallback, castle walk,
+  `next_map` vs menu return, missing flag/flagpole handling, winner blocked by
+  pole base block), `PortalSystem` (arrival rects, input matching, 40/48-tick
+  slow slides, cooldown, intra-map emerge/place, rollback, inter-map requests,
+  Physic landing, trigger predicate, enemy damage ignored while triggering/in
+  transit), `LiftSystem` (bounded travel and rider carry),
+  `PlayerLifecycleSystem` (pit/death restart requests, flame-block spawn rule),
+  `TileSystem` bounce/break rules, `PhysicSystem` fireball/bump brick breaking
+  and 1×1 center-based neighbor lookup, `PlayerSystem` fireball spawning and
+  invincibility guard, `GameRules` lives/game-over rules, `FrameProfiler`
+  interval statistics/percentiles/spikes
 - `LevelTransitionController` fade state machine
 - Headless `GameMap` parsing: `resolveMapPath`, non-solid portals and
   `target_map` resolution, `camera_regions` parsing into game pixels,
@@ -135,7 +145,9 @@ checks require ImageMagick (`magick`, falling back to `convert`).
 
 Out of scope:
 
-- `PlayerSystem` / `EnemySystem` AI and gameplay rules
+- `EnemySystem` AI and full `PlayerSystem` movement/animation rules
+  (`PlayerSystem` is linked into tests for fireball spawning and enemy-damage
+  invincibility checks)
 - GPU texture loading (`GameMap::loadMap(world, true)`), `LoadRenderTexture`,
   `MapRenderer`/other renderers, audio, and the `Game`/`Menu` window loop
 - The World 1 converter validates map data, but rendering/playability is
@@ -210,12 +222,25 @@ Assisted-by: <harness>:<model>
     transition (`pollTransitionRequest()`), so world teardown never happens
     inside an ECS system tick or synchronous callback.
   - render with interpolation factor `lag / MS_PER_UPDATE` and draw the fade
-    overlay (`Fade(BLACK, fadeAlpha)`) in screen space after the HUD.
+    overlay (`Fade(BLACK, fadeAlpha)`) in screen space after the HUD. The HUD
+    also draws a small real-time `FPS N` box top-right (`TextRenderer::renderFps`).
+  - per-frame diagnostics: `Game` times input, simulation ticks, poll/music,
+    each render phase and `EndDrawing` with `Perf::FrameProfiler`, records
+    per-system tick times from `World::lastSystemTickMs` (`ECS.h`), and logs a
+    `Perf:` summary (frame avg/p50/p95/max, spikes > 25 ms, phase and system
+    avg/max, entity counts, drawn/total chunk counts) every 5 s alongside the
+    heartbeat, plus up to five `Perf spike:` lines per interval.
 - Systems ignore the tick delta and use per-tick counters; the world is always
   ticked with `0.0f`.
-- Deaths/pit falls post a `restartCurrentMap` transition: `Game` fades out,
-  reloads `currentMapPath_` from default spawn, resets power state, and fades
-  in. Completing 1-3 (no `next_map`) returns to the menu. Enter no longer
+- Lives/game over: `GameRules::Progress` holds `score/coins/lives/super/flame`
+  (starting lives = 3). A `restartCurrentMap` request (pit or enemy death)
+  calls `GameRules::planLifeLoss`: each death decrements lives and reloads the
+  current map's default spawn (level start, no checkpoint system), resetting
+  power to small; score and coins are never reset and accumulate across deaths
+  and game over. On the third death lives reset to 3 and the game loads
+  `world_1_1.tmx` (same directory as the initial map when the session started
+  on a `world_1_*` map, otherwise the initial map) as a fresh small game.
+  Completing 1-3 (no `next_map`) returns to the menu. Enter no longer
   triggers any restart path.
 - `Game::loadLevel(mapPath, spawnPortalId)` builds a fresh `ECS::World`,
   `GameMap`, `MapRenderer`, and `initWorld()`; `Game::unloadWorld()` deletes
@@ -229,8 +254,10 @@ Assisted-by: <harness>:<model>
 - `Game::initWorld(spawnPortalId)` order is invariant: `initPlayers(spawnPortalId)`
   -> camera entity (`snap = !spawnPortalId.empty()`) -> `initIdsMap()` ->
   `mapRenderer->buildStaticCaches(world_)` -> `registerSystems()` ->
-  `initTextEntities(progress_.score, progress_.coins)` (text entities before
-  `ScoreSystem` is created in `initTextEntities`) -> `startMusic()`.
+  `initTextEntities(progress_.score, progress_.coins, progress_.lives)` (text
+  entities before `ScoreSystem` is created in `initTextEntities`) ->
+  `startMusic()`. The HUD creates `COIN_COUNTER`, `LIFE_COUNTER`, `SCORE_COUNTER`
+  and `TIMER` text entities; `Level loaded` logs map/portal/lives/score/coins.
 - `initPlayers(spawnPortalId)` uses the map spawn scaled by 32, or when
   `spawnPortalId` is non-empty finds that `PortalComponent` and places the
   player via `computeArrivalPlayerRect` (assigning a 40-tick cooldown); a
@@ -302,33 +329,55 @@ Assisted-by: <harness>:<model>
   pixel height (`IdsMapComponent.height_ * 32`) posts a
   `TransitionRequestComponent{restartCurrentMap = true}`; entities with
   `DeadComponent` tick a counter and post the same restart after 200 ticks or
-  when falling out of the world. `Game` handles that request by fading out,
-  reloading the current map from default spawn, and resetting power state.
+  when falling out of the world. `Game` handles that request with
+  `GameRules::planLifeLoss` (lives 3 -> 2 -> 1 -> game over): each death
+  reloads the current map from default spawn as small Mario (power reset),
+  score/coins are carried, and when lives reach 0 lives reset to 3 and the
+  first World 1 map (`world_1_1.tmx`) is loaded (or the initial map for
+  non-`world_1_*` sessions).
 - `PortalSystem` runs after `PlayerLifecycleSystem` and before `TimerSystem`,
   reading only ECS state (`CommandComponent::currentCommand_`, collision
   tags/components, AABBs, `CheckCollisionRecs`). Eligible players without
   `PortalTransitComponent`, `PortalCooldownComponent`, `FrozenComponent` or
   `DeadComponent` trigger a portal when overlapping it and their input matches
   `portal.direction` (`down`: grounded `DUCK`, `right`: `MOVE_RIGHT`, `left`:
-  `MOVE_LEFT`, `touch`: always). It slides players in/out of pipes
-  (`PortalTransitComponent`, 20 ticks in, 24 ticks emerge; 48 px travel), applies
-  a 40-tick cooldown on restore, and for inter-map portals posts a
-  `TransitionRequestComponent` at the end of the entrance slide (never reloads
-  the world itself). Intra-map warps never reload the map. Portal entities are
-  never solid, never collide, and carry no drawable texture.
+  `MOVE_LEFT`, `touch`: always). `isTriggeringPortal` shares that predicate for
+  invincibility: `PhysicSystem` and `PlayerSystem` ignore enemy damage while
+  the player has `PortalTransitComponent` or is triggering a portal, and world
+  ticks are frozen during inter-map fades. It slides players in/out of pipes
+  slowly (`PortalTransitComponent`: `ENTER_TICKS = 40`, `EMERGE_TICKS = 48`,
+  48 px travel), applies a 40-tick cooldown on restore, and for inter-map
+  portals posts a `TransitionRequestComponent` at the end of the entrance
+  slide (never reloads the world itself). Intra-map warps never reload the
+  map. Portal entities are never solid, never collide, and carry no drawable
+  texture.
 - `PhysicSystem` emits `CollisionWithFinalPoleEvent`; `FlagSystem` (registered
   enabled, internal `active_` state, never disables/enables itself) handles the
   end-of-level sequence: it validates the event, removes the pole's
   `SolidComponent`, freezes the winner (disables `CommandComponent`, sets
   `sit = true`, removes `GravityComponent`, zeroes `KineticComponent`
   velocity/acceleration), freezes NPCs/cannons/grows, lowers the flag and the
-  winner toward the pole bottom, transitions to `WALKING_TO_CASTE` once the flag
-  reaches the bottom (or the winner if there is no flag; the winner can be
-  blocked above the bottom by a pole base block), adds gravity and walks the
-  winner horizontally at 2 px/tick to the nearest `CASTLE` door, then sets
-  `greet`, waits 30 ticks, and submits `TransitionRequestComponent` with
-  `MapPropertiesComponent.nextMap` (empty `nextMap` -> menu return). Multiple
-  `CollisionWithFinalPoleEvent`s while active are ignored.
+  winner toward the pole bottom, then enters `GREETING` once the flag reaches
+  the bottom (or the winner if there is no flag; the winner can be blocked
+  above the bottom by a pole base block): it emits `SoundEvent(STAGE_CLEAR)`
+  (stopping the main theme and playing the victory fanfare), sets
+  `sit = false`, `greet = true` (the hello/victory pose) and restores gravity.
+  It waits for `SoundFinishedEvent(STAGE_CLEAR)` from `SoundSystem` (which
+  polls `IsSoundPlaying`; if playback is invalid it emits immediately) or a
+  900-tick fallback, then walks the winner horizontally at 2 px/tick to the
+  nearest `CASTLE` door and immediately submits
+  `TransitionRequestComponent` with `MapPropertiesComponent.nextMap` (empty
+  `nextMap` -> menu return). Multiple `CollisionWithFinalPoleEvent`s while
+  active are ignored.
+- Fireball brick breaking in `PhysicSystem`: `breakBrick` destroys a
+  `BreakableComponent` brick, clears its static `IdsMapComponent` entry and
+  emits `BreakEvent` (debris + `BRICK_SMASH`); `checkIfBreakComponent` lets
+  Super/Flame/Mega players break bricks by bumping from below, and
+  `breakBrickWithFireball` breaks the brick and destroys the fireball on Y or
+  X overlap with a `FireBulletComponent`. Pending-destroy guards stop further
+  neighbor checks after a brick/fireball is destroyed. The 1×1 spatial
+  neighbor lookup uses the body center (16 px fireballs are not tile-aligned)
+  and includes the body's own cell.
 - `TileSystem` bounce/break rules: `question_block` content flags `coins`,
   `super_mario_mushroom`, `flame_mushroom`, `mega_mushroom`, `one_up_mushroom`
   each spawn their payload; `flame_mushroom` spawns a Super Mushroom when the
@@ -348,11 +397,13 @@ Assisted-by: <harness>:<model>
   `TextureId` appends `CASTLE_SMALL`, `LIFT_3`, `LIFT_4` after `COIN_8`. `CASTLE`
   objects remove `SolidComponent` and use `TextureId::CASTLE_SMALL`.
 - `IdsMapSystem` rebuilds the kinetic spatial hash every tick (skipping
-  `FrozenComponent` entities). The static map ID map is built once in
-  `Game::initIdsMap()` from `TileComponent + SolidComponent` entities and is not
-  updated for tiles spawned at runtime (breakables explicitly clear their entry).
-  Non-tile objects are handled by a separate player-vs-object loop in
-  `PhysicSystem`.
+  `FrozenComponent` entities). `SpacialHashMapComponent` stores only populated
+  cells (`unordered_map<int, unordered_set<int>>`) so `clear()` is O(active
+  cells) rather than O(width × height) allocations. The static map ID map is
+  built once in `Game::initIdsMap()` from `TileComponent + SolidComponent`
+  entities and is not updated for tiles spawned at runtime (breakables
+  explicitly clear their entry). Non-tile objects are handled by a separate
+  player-vs-object loop in `PhysicSystem`.
 - Enemies are defined by `Enemy::Type` in `include/Components.h` plus per-enemy
   components, dispatched through `switch` statements in `EnemySystem`,
   `PhysicSystem`, `TileSystem`, the string mapping in `GameMap::setEnemyType`,
@@ -447,30 +498,35 @@ Assisted-by: <harness>:<model>
   (32x32 tiles at `GAME_TILE_SIZE` 32 px), with partial edge chunks sized to
   the map's pixel dimensions; separate `backgroundChunks_` and
   `graphicsChunks_` arrays are filtered with `TEXTURE_FILTER_POINT`.
-  `renderBackground()` blits the background chunks and `render()` blits the
-  graphics chunks before `renderOtherEntities()`. Blitting uses
+  `MapRenderer` blits only chunks intersecting the active camera view and
+  exposes drawn/total chunk counts for diagnostics. Blitting uses
   `DrawTextureRec` with a negative source height (`{0, 0, width, -height}`) to
-  undo the vertical flip of render textures.
+  undo the vertical flip of render textures. 1-3 `stem` cells have no collider
+  rows: converter `SQUARE_CATEGORIES` excludes `stem`, so trunks are baked as
+  background decorations (GID 35) and are pass-through, while `canopy` cells
+  remain solid `ground` colliders.
 - Static-graphics predicate: for a nonzero `graphicsLayer[i][j]` id, look up
   the entity id in `IdsMapComponent`. Cells without a valid entity (`entId < 0`,
   missing entity, or entity lacking `AABBComponent`/`SolidComponent`/`TileComponent`)
-  are background decoration (clouds, hills, bushes) and are baked into the
-  background chunk over the background tile so they stay behind entities.
-  Valid entities are baked into the graphics cache only if they do **not** have
-  `TextureComponent`; dynamic cells (e.g. question blocks, bricks) stay on the
-  `renderOtherEntities()` pass over `TextureComponent + TileComponent +
-  AABBComponent` entities.
+  are background decoration (clouds, hills, bushes, 1-3 tree trunks) and are
+  baked into the background chunk over the background tile so they stay behind
+  entities. Valid entities are baked into the graphics cache only if they do
+  **not** have `TextureComponent`; dynamic cells (e.g. question blocks, bricks)
+  stay on the `renderOtherEntities()` pass over `TextureComponent +
+  TileComponent + AABBComponent` entities.
 - `buildStaticCaches()` starts by unloading existing chunks, logs an error and
   throws `std::runtime_error` if `IdsMapComponent` is missing or any
   `LoadRenderTexture` is invalid (`IsRenderTextureValid`), unloading all chunks
   before failing. `MapRenderer`'s destructor also unloads both chunk vectors;
   re-entering `initWorld()` rebuilds the caches cleanly.
 - Draw order in `Game::render`: background chunks -> all
-  `TextureComponent + AABB` entities -> tile collision rects -> under-tile
-  enemies -> objects -> graphics chunks + dynamic map tiles -> over-tile
-  enemies -> world text; HUD after `EndMode2D`. Because `TextureRenderer`
-  draws every `TextureComponent + AABBComponent` entity, entities can be drawn
-  multiple times and layering depends on order.
+  `TextureComponent + AABB` entities -> tile collision rects (`DEBUG` only;
+  otherwise no loop) -> under-tile enemies -> objects -> graphics chunks +
+  dynamic map tiles -> over-tile enemies -> world text; HUD (including the
+  `LIFE_COUNTER` `LIVES N` text and top-right `FPS N` overlay) after
+  `EndMode2D`. Because `TextureRenderer` draws every `TextureComponent +
+  AABBComponent` entity, entities can be drawn multiple times and layering
+  depends on order.
 - Renderer/world lifecycle: `textureRenderer`, `enemiesRenderer`,
   `objectRenderer` and `textRenderer_` are persistent for the lifetime of
   `Game` (created in its constructor, deleted in `~Game`). Per-level
@@ -513,13 +569,27 @@ Assisted-by: <harness>:<model>
   `Process exit`. There is no per-frame log spam.
 - Log lines useful for portal/level-transition E2E greps:
   `Map loaded: <path> tiles=...`, `Static caches built: chunks=...`,
-  `Level loaded: map=<path> portal=<id>`, `Portal: entering portal id=<id> target=<target> interMap=<0|1>`,
+  `Level loaded: map=<path> portal=<id> lives=<n> score=<n> coins=<n>`,
+  `Life lost: gameOver=<0|1> livesRemaining=<n> targetMap=<path>`,
+  `Portal: entering portal id=<id> target=<target> interMap=<0|1>`,
   `Portal: arrived at portal id=<id>`, `End-of-level: final pole collision...`,
-  `End-of-level: flag lowered...`, `End-of-level: reached castle door`,
-  `End-of-level: flag sequence complete`,
+  `End-of-level: flag lowered, victory pose`, `End-of-level: victory song finished`,
+  `End-of-level: victory pose complete, walking to castle`,
+  `End-of-level: reached castle door`, `End-of-level: flag sequence complete`,
   `Transition requested: targetMap=<path> portal=<id> restart=<0|1>`,
   `Level sequence complete: returning to menu`, `Game loop start/exit`.
   A clean transition keeps a single `Game loop start` (world is replaced in place).
+- Performance diagnostics: every 5 s heartbeat also logs `Perf:` (frames,
+  avgFps, frame avg/p50/p95/max ms, spike count > 25 ms, sim ticks, tick
+  avg/max), `Perf phases ms avg/max:` (input, sim, poll, bg, entities,
+  tileRects, enemiesUnder, objects, mapGraphics, enemiesOver, scoreText, hud,
+  draw), `Perf systems us avg/max:` (Camera..Score in tick order), and
+  `Perf entities:` (total/texture/tile/enemy/kinetic/solid/portal/animated
+  counts plus drawn/total background/graphics chunks). Up to five
+  `Perf spike:` lines per interval include the frame time, ticks, top system,
+  camera/player position and entity count. Instrumentation uses
+  `steady_clock` around coarse phases/system ticks and logs only at the
+  heartbeat, so it adds negligible overhead.
 - When verifying or debugging a run, inspect `../.agents/logs/mario_maker.log`
   relative to the directory you launched from (e.g. `build/`), or set
   `MARIO_MAKER_LOG=1` if you want live terminal output.

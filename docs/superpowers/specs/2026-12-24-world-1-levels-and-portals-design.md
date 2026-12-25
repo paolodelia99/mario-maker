@@ -211,16 +211,17 @@ Only one trigger may start per player per tick.
 ### 6.2 In-world pipe sequence (`PortalSystem`)
 
 `startEntrance(player, entrance, resolvedTargetMap)`:
-- Records `PortalTransitComponent` (`phase = ENTERING`, `durationTicks = 20`, `originPosition` = current AABB top-left, `startPosition` = same, `endPosition = start + portalTravelVector(entrance.direction)*48.0f`, `targetPortalId = entrance.targetPortalId`, `targetMapPath = resolvedTargetMap`).
+- Records `PortalTransitComponent` (`phase = ENTERING`, `durationTicks = ENTER_TICKS = 40`, `originPosition` = current AABB top-left, `startPosition` = same, `endPosition = start + portalTravelVector(entrance.direction)*48.0f`, `targetPortalId = entrance.targetPortalId`, `targetMapPath = resolvedTargetMap`).
 - Disables input (`CommandComponent.enable = false`, `setNullCommand()`), removes `SolidComponent` and `GravityComponent` (so `PhysicSystem` neither moves nor collides the player), zeroes `KineticComponent` (`speedX_ = speedY_ = accX_ = accY_ = 0`).
 - Emits `SoundEvent(SoundId::PIPE_TRAVERSAL)` via `player->getWorld()->emit`.
+- Invincibility (§12.6): `PortalSystem::isTriggeringPortal(world, player)` shares the trigger predicate; `PhysicSystem` suppresses enemy collision events and `PlayerSystem::receive(EnemyCollisionEvent)` returns early while the player has `PortalTransitComponent` or is triggering a portal. Inter-map fades freeze world ticks entirely, so no enemy damage can occur during fade-out/load/fade-in.
 
 While `PortalTransitComponent` is attached, `PortalSystem` zeroes `KineticComponent` velocities/accelerations every tick (runs after `PhysicSystem` so it owns final AABB position) and lerps top-left by `min(1, (ticks+1)/durationTicks)`. On `ENTERING` completion:
 - `targetMapPath` **non-empty (inter-map)**: call `submitTransitionRequest(world, {targetMapPath, targetPortalId, false})`, remove `PortalTransitComponent`, leave player input disabled and non-solid at pipe interior. Player stays still during fade-out; `Game` loads the new map at peak black.
 - `targetMapPath` **empty (intra-map)**: look up `targetPortalId` among `PortalComponent` entities in `world`:
   - Found -> `startExit(player, destBox, *destPortal)`:
     - `exitMode == "place"`: immediately set player AABB top-left to `computeArrivalPlayerRect` and call `restorePlayerAfterExit`.
-    - `exitMode == "emerge"`: compute `end = computeArrivalPlayerRect(destBox, dest, playerW, playerH)`; set `start = end - portalTravelVector(dest.exitDirection)*48.0f`; position player at `start` (inside pipe shaft), attach `EXITING` `PortalTransitComponent` with `durationTicks = 24`. On completion snap to exact `end` and `restorePlayerAfterExit`.
+    - `exitMode == "emerge"`: compute `end = computeArrivalPlayerRect(destBox, dest, playerW, playerH)`; set `start = end - portalTravelVector(dest.exitDirection)*48.0f`; position player at `start` (inside pipe shaft), attach `EXITING` `PortalTransitComponent` with `durationTicks = EMERGE_TICKS = 48`. On completion snap to exact `end` and `restorePlayerAfterExit`.
   - Not found -> log `Log::warn`, rollback AABB to `originPosition`, call `restorePlayerAfterExit` (input restored, `Solid`/`Gravity` restored, cooldown set so held keys cannot ping-pong).
 
 `restorePlayerAfterExit` zeroes `KineticComponent`, ensures `SolidComponent` and `GravityComponent` are assigned (`assign` on existing replaces value), sets `CommandComponent.enable = true` and `setNullCommand()`, removes `PortalTransitComponent` if present, and assigns `PortalCooldownComponent(40)`.
@@ -274,17 +275,18 @@ In `Game::mainLoop`:
 
 `FlagSystem` never calls `world->disableSystem(this)` / `enableSystem(this)`. (Existing code does this inside `World::tick`, which iterates `systems` by range-for iterator -> iterator-invalidation UB, and `~World` never destroys `disabledSystems` -> leak.)
 
-- `FlagState` keeps `NONE, TAKING_FLAG_DOWN, WALKING_TO_CASTE` and adds `DONE`. Fields initialized to nullptr; `bool active_ = false; int doneTicks_ = 0; float castleDoorX_ = 0.0f; int dirToCastle_ = 1;`. Public `bool isActive() const` and `FlagState getState() const`.
+- `FlagState` keeps `NONE, TAKING_FLAG_DOWN, WALKING_TO_CASTE` and adds `GREETING` and `DONE`. Fields initialized to nullptr; `bool active_ = false; int greetingTicks_ = 0; bool victoryAudioFinished_ = false; float castleDoorX_ = 0.0f; int dirToCastle_ = 1;`. Public `bool isActive() const` and `FlagState getState() const`.
 - `receive(CollisionWithFinalPoleEvent)`:
   - If `active_` -> return (ignore repeat collisions). Validate player, pole, and AABBs; on missing player/AABB log error and return without freezing.
-  - Set `active_ = true`, `state_ = TAKING_FLAG_DOWN`, `doneTicks_ = 0`; remove pole `SolidComponent` immediately so repeated overlaps cannot re-fire pole event.
+  - Set `active_ = true`, `state_ = TAKING_FLAG_DOWN`, `greetingTicks_ = 0`, `victoryAudioFinished_ = false`; remove pole `SolidComponent` immediately so repeated overlaps cannot re-fire pole event.
   - Store `winner_`, `finalPole_`, `winningFlag_` (nullable!), `flagPoleBottom_`. Find nearest `ObjectComponent` of type `Object::Type::CASTLE` with `castleAABB.left() > poleAABB.left()` -> `castleDoorX_ = castleAABB.getCenterX()`; fallback if none: `poleAABB.right() + 96.0f`. `dirToCastle_` from `poleDir` (`PoleComponent` null-safe: default `RIGHT` -> `+1`; `LEFT` -> `-1`).
-  - Disable `winner` `CommandComponent` (`enable = false`), `sit = true`, remove `GravityComponent`, freeze NPCs/cannons/grows as today (guarded null-safe).
+  - Disable `winner` `CommandComponent` (`enable = false`), `sit = true`, `greet = false`, remove `GravityComponent`, freeze NPCs/cannons/grows as today (guarded null-safe).
   - Emit `SoundEvent(DOWN_THE_FLAG_POLE)`.
 - `tick`: early return if `!active_ || !winner_`.
-  - `TAKING_FLAG_DOWN`: move winner and `winningFlag_` (if non-null) down toward `flagPoleBottom_`. When flag (or winner if no flag) reaches bottom -> `state_ = WALKING_TO_CASTE`, `sit = false`, assign `GravityComponent`, emit `SoundEvent(STAGE_CLEAR)`.
-  - `WALKING_TO_CASTE`: move `winner` horizontally toward `castleDoorX_` at `2.0f` px/tick (`dirToCastle_`), zero horizontal `accX_`/`speedX_` (`Kinetic` present) and let gravity/Physic handle vertical ground contact (no old `y += 3` teleport hack). When moving right and `centerX >= castleDoorX_` (or left and `centerX <= castleDoorX_`): snap `setCenterX(castleDoorX_)`, zero `accX_`/`speedX_`, set `sit = false`, `greet = true`, `state_ = DONE`, `doneTicks_ = 30`.
-  - `DONE`: decrement `doneTicks_`; at `<= 0` set `active_ = false`, read `MapPropertiesComponent.nextMap` (empty string if component absent) and call `submitTransitionRequest(world, {nextMap, "", false})`.
+  - `TAKING_FLAG_DOWN`: move winner and `winningFlag_` (if non-null) down toward `flagPoleBottom_`. When flag (or winner if no flag) reaches bottom -> `state_ = GREETING`, `greetingTicks_ = 0`, `victoryAudioFinished_ = false`, `sit = false`, `greet = true` (hello/victory pose), ensure `GravityComponent`, zero kinetic velocity/acceleration, log `End-of-level: flag lowered, victory pose`, emit `SoundEvent(STAGE_CLEAR)` (which stops the main theme and plays the victory song).
+  - `GREETING`: keep `sit = false`, `greet = true`; increment `greetingTicks_`; advance to `WALKING_TO_CASTE` (`greet = false`) only when `victoryAudioFinished_` is true (set by `receive(SoundFinishedEvent)` for `SoundId::STAGE_CLEAR`) or after `VICTORY_FALLBACK_TICKS = 900` ticks without audio completion (warning logged). `SoundSystem` tracks the `STAGE_CLEAR` sound and emits `SoundFinishedEvent{STAGE_CLEAR}` in its `tick` once `IsSoundPlaying` becomes false (or immediately if playback failed/was invalid).
+  - `WALKING_TO_CASTE`: `greet = false`; move `winner` horizontally toward `castleDoorX_` at `2.0f` px/tick (`dirToCastle_`), zero horizontal `accX_`/`speedX_` (`Kinetic` present) and let gravity/Physic handle vertical ground contact (no old `y += 3` teleport hack). When moving right and `centerX >= castleDoorX_` (or left and `centerX <= castleDoorX_`): snap `setCenterX(castleDoorX_)`, zero `accX_`/`speedX_`, set `sit = false`, `greet = false`, `state_ = DONE`, `active_ = false`, read `MapPropertiesComponent.nextMap` (empty if absent) and immediately call `submitTransitionRequest(world, {nextMap, "", false})` (no fixed DONE delay; see §12.2).
+  - `DONE`: no-op (sequence already completed).
 
 `Game` consumes that `TransitionRequestComponent` just like inter-map pipe requests: with `next_map` non-empty -> fade out, `loadLevel(nextMap, "")` (fresh spawn, progress carried); with `next_map` empty (1-3 or standalone maps without `next_map`) -> fade out and return to `Menu`.
 
@@ -313,6 +315,7 @@ Castle entities from `objects` `type="CASTLE"`: `ObjectComponent(CASTLE)`, `Text
   - For each `DeadComponent, AABBComponent`: `ticks++`; if `ticks >= 200` or `aabb->top() > mapPixelHeight` -> `submitTransitionRequest(world, {"", "", true})`.
   - Result: fade-out to black and reload current map from default spawn (`restartCurrent = true` -> `Game` reloads `currentMapPath_` and resets power state via `captureProgressFromWorld(false)`). `PlayerSystem`'s existing 100-tick `TimerComponent` death hop runs as today before the 200-tick restart.
 - `TileSystem` `manageBounceComponents` for `flameMushroom`: look up `world->findFirst<PlayerComponent>()`; if player has `SuperComponent || SuperFlameComponent || MegaComponent` call `spawnFlameMushroom`, else call `spawnSuperMarioMushroom` (including when no player found). `SECOND_PLAYER` is false; single-player assumption documented.
+- **Lives and game over (§12.4)**: `GameRules::Progress` starts with `lives = 3`. Each `restartCurrentMap` request calls `GameRules::planLifeLoss` — lives decrement; with lives remaining the current map reloads from its default spawn (level start; no checkpoint system exists) as small Mario with score/coins preserved; on the last death lives reset to 3 and the first World 1 map (`world_1_1.tmx`, or the initial map for non-`world_1_*` sessions) loads fresh. Score and coins persist across every death and game over. The HUD displays `LIVES N` (`Text::Type::LIFE_COUNTER`), and `Game` draws a small real-time `FPS N` overlay top-right.
 
 ## 9. Level conversion pipeline
 
@@ -359,8 +362,8 @@ Samples read exact 16x16 RGB bytes from reference PNGs into `bytes -> category`.
 | `hard_cyan` | `(1-2,23,24)` -> `square_brick` collider, gfx `88` |
 | `coin` | `(1-1,53,20),(1-2,107,42),(1-3,37,2)` -> `objects` `COIN` object, gfx 0 |
 | `lift_cell` | `(1-2,154,16),(155,16),(157,16),(142,22),(1-3,55,6),(56,6),(57,6),(88,8)` -> gfx 0 (lift objects draw moving sprite) |
-| `canopy` | `(1-3,40,4),(41,4),(46,4)` -> `CANOPY_GIDS` `238,239,240`; `ground`/`square_brick` collider |
-| `stem` | `(1-3,41,5)` -> `square_brick` collider, gfx `35` |
+| `canopy` | `(1-3,40,4),(41,4),(46,4)` -> `CANOPY_GIDS` `238,239,240`; `ground`/`square_brick` collider (solid top) |
+| `stem` | `(1-3,41,5)` -> background decoration only (gfx `35`, pass-through: no collider; see §12.3) |
 | `overlay_marker` | Sky: `(1-1,57,7),(58,7),(57,8),(58,8),(163,9),(164,9),(163,10),(164,10)`, `(1-2,160,10),(161,10),(9,11),(8,12),(9,12)`; black: `(1-1,49,17),(50,17),(59,26),(60,26),(59,27),(60,27)`, `(1-2,103,23),(104,23),(165,23),(103,24),(104,24),(115,24),(116,24),(165,24),(115,25),(116,25),(97,32),(98,32),(108,41),(108,42)`, `(1-2,x,21)` for x=178..188, `(1-2,178,23),(182,23),(186,23)`, `(1-3,57,7)` -> skip (`gfx=0`, background per region) |
 | `hidden_dashed` | `(1-1,64,8)` -> gfx 0 + explicit `question_block` at `(64,8)` with `one_up_mushroom` |
 
@@ -372,7 +375,7 @@ In sky regions `background = 613` (and `cloud` GIDs kept in graphics); outside s
 
 Colliders are emitted as horizontal run-merged rectangles per row (fewer objects, exact 32px multiples in game):
 - `ground` objects: `ground_brown`, `ground_cyan`, and `canopy` walkable cells (canopy cells also drawn in `graphics`).
-- `square_brick` objects: `hard_brown` (gfx 30 already on graphics cells), `hard_cyan` (gfx 88), `cyan_brick` (gfx 60), `stem` (gfx 35).
+- `square_brick` objects: `hard_brown` (gfx 30 already on graphics cells), `hard_cyan` (gfx 88), `cyan_brick` (gfx 60); 1-3 `stem` cells are **not** colliders (pass-through background decoration, see §12.3).
 - `bricks` objects: one per `brick_brown` cell (`16x16` TMX; run-merging also fine and reduces object count — run-merge per row as well since contiguous brown bricks are separate 32px cells in game; verify `GameMap` handles width > 16 fine — yes `n = round(w/16)`, each 32px tile solid; breaking one brick destroys whole run object if run-merged! **Important**: because `BreakableComponent` breaks the whole entity, do **not** run-merge `bricks` — emit each brown brick as its own `16x16` object so one brick breaks at a time, like `map_1.tmx`!). Also emit `question_block` objects per cell (never merge question blocks).
 - `pipes` objects: from explicit `PIPE_SPECS` below; each vertical pipe `(col, topRow, 2, h)` has AABB `w_tmx=32, h_tmx=h*16` (game width 64, height `h*32`), graphics stamped rim `233,234` on `topRow` and body `262,263` on rows below; each horizontal pipe `(col, topRow, w, 2)` graphics top `235,236,237` (or first `w` of that row), bottom `264,265,266`. `has_piranha_plant` bool on pipes per spec.
 - Extra invisible room-seal `square_brick` colliders (with `graphics = 0` in their cells so they are completely invisible against black):
@@ -522,3 +525,55 @@ Scenarios:
 ## 11. Documentation updates
 
 Update `README.md` (World 1 maps & default run command, pipe-entry controls, portal/castle/lift map layers & properties, how to regenerate maps/sprites/pipe sound scripts) and `AGENTS.md` (new systems & tick order, `FlagSystem` internal `active_` state replacing disable/enable mutation, `Game` `loadLevel`/`unloadWorld` lifecycle and ownership rules, `GameMap` `loadTextures` headless flag and `portals` layer non-solid behavior, `portals` properties & `next_map`/`target_map` path rules, updated Tests scope section, remove fixed rough-edge entries such as missing `smb_pipe.wav` and `Game` renderer/`pMap_` leaks).
+
+## 12. PR #4 follow-up fixes (2026-12-25)
+
+This section records the follow-up batch addressed on the same `feat/world-1-levels-portals` branch after PR #4 review.
+
+### 12.1 Fire Mario brick breaking
+
+- Fireballs (`FireBulletComponent`) break `BreakableComponent` bricks on contact from the side or top: `PhysicSystem::breakBrickWithFireball` destroys the brick, clears its static `IdsMapComponent` entry, emits `BreakEvent` (four debris entities + `BRICK_SMASH` sound via `TileSystem`), and destroys the fireball. Non-breakable solids are unaffected (the fireball bounces/dies as before).
+- Fire/Super/Mega Mario also breaks breakable bricks by bumping from below (`checkIfBreakComponent`), now backed by the shared `breakBrick` helper.
+- The 1×1 spatial neighbor lookup in `PhysicSystem::getNeighborIds` (static and kinetic-hash overloads) now uses the body center (`floor((left + width/2) / 32)`) and includes the body's own cell, so 16 px fireballs are not mis-located by left-edge rounding and cannot skip a brick they overlap.
+- Regression tests: `tests/test_fireball.cpp` (shoot only with Flame power, side break, top break, Fire bump-from-below break, non-breakable unaffected).
+
+### 12.2 Level-end victory sequence
+
+- `SoundFinishedEvent { SoundId soundId; }` in `Events.h`. `AudioManager::playSound` returns whether a valid sound started and `AudioManager::isSoundPlaying` wraps `IsSoundPlaying`; `SoundSystem` tracks the `STAGE_CLEAR` victory song and emits `SoundFinishedEvent{STAGE_CLEAR}` once playback stops (or immediately when playback failed/invalid).
+- `FlagSystem` state flow: `TAKING_FLAG_DOWN` -> on flag bottom `GREETING` (emits `STAGE_CLEAR`, restores gravity, sets `sit = false`, `greet = true` so `PlayerSystem` renders the GREET/hello pose) -> waits for `SoundFinishedEvent{STAGE_CLEAR}` (900-tick `VICTORY_FALLBACK_TICKS` fallback if no audio system/event arrives) -> `WALKING_TO_CASTE` (`greet = false`, 2 px/tick to the castle door) -> on arrival `DONE`, `active_ = false`, immediate `submitTransitionRequest({nextMap, "", false})`. The fixed 30-tick DONE wait is removed; the walk begins only after the victory song finishes.
+- Xvfb evidence: 1-1 flag run shows `flag lowered, victory pose` at 7.52 s, `victory song finished` at 13.17 s (5.65 s, matching the 5.641 s `smb_stage_clear.wav`), `walking to castle` 13.19 s, `reached castle door` / `flag sequence complete` / `Transition requested` 14.26 s, and `world_1_2.tmx` loaded in place 14.76 s.
+- Tests: `tests/test_flag.cpp` updated to emit `SoundFinishedEvent` after `GREETING`, plus `VictoryPoseWaitsForVictorySongBeforeWalkingToCastle` (pose holds across 100 ticks, wrong sound id ignored, walking/transition only after event) and `VictoryPoseFallsBackWhenNoAudioCompletionArrives`.
+
+### 12.3 World 1-3 trunks are background/pass-through
+
+- Ruling/interpretation: "trunks should be kind of background/pass-through, with only the top of the trunks solid" = `stem` cells render as background decoration (GID 35, no collider, walk-through) while `canopy` tops stay solid `ground` colliders and visible. This matches SMB 1-3 mushroom platforms.
+- Converter: `stem` removed from `SQUARE_CATEGORIES`; `build_level` validates that no `stem` cell is in `solid_cells` and that every stem cell keeps graphics GID 35. `world_1_3.tmx` regenerated (`square_brick` colliders 81 -> 9, total colliders 103 -> 31; 1-1/1-2 byte-identical). Static caches for 1-3 now bake 369 background decorations (128 + 241 stems) and 221 static graphics tiles (was 128 / 462).
+- Tests: `World1Maps.World13TrunksArePassThroughWhileCanopyTopsStaySolid` asserts canopy samples `(40,4),(41,4),(46,4)` are solid and stem samples `(41,5),(19,13),(19,14),(25,12)` are not; Xvfb screenshot `/tmp/pr4-trunk3/01-on-canopy.png` shows Mario standing on a canopy with trunks visible behind.
+
+### 12.4 Lives, respawn, game over, accumulating points
+
+- Ruling/interpretation: Mario starts with 3 lives (`GameRules::STARTING_LIVES = 3`). Losing a life respawns at the **current level's default spawn** (level start) as small Mario; the engine has no checkpoint system, so the user's "begin at the end of the current level / respawn/checkpoint or start" is implemented as the map's TMX default spawn. Score and coins persist and accumulate across every death and game over. On exhausting all lives (3rd death), lives reset to 3 and the game loads `world_1_1.tmx` in the initial map's directory when the session started on a `world_1_*` map (otherwise the initially opened map), with small Mario and retained score/coins.
+- Implementation: `include/GameRules.h` + `src/GameRules.cpp` (`Progress`, `firstWorld1MapPath`, `planLifeLoss`); `Game::pollTransitionRequest` applies `planLifeLoss` for `restartCurrentMap` requests and logs `Life lost: gameOver=<0|1> livesRemaining=<n> targetMap=<path>`; `Game::initTextEntities` spawns a `LIFE_COUNTER` text (`TextRenderer` renders `LIVES N` at top-left, position 92,20); `Level loaded` logs `lives/score/coins`. Power state resets through the existing `captureProgressFromWorld(false)` path on restart/game over.
+- Xvfb evidence: fixture `world_1_9_tmp.tmx` (spawn 20,12 next to a Goomba) logged `Life lost: gameOver=0 livesRemaining=2` (reload same map, `lives=2`), then `livesRemaining=1` (`lives=1`), then `gameOver=1 livesRemaining=3 targetMap=../assets/maps/world_1_1.tmx`, followed by `Level loaded: map=../assets/maps/world_1_1.tmx ... lives=3`; HUD screenshots `/tmp/pr4-lives/{02-lives2,03-lives1,04-gameover}.png` show `LIVES 1` and `LIVES 3` on 1-1.
+- Tests: `tests/test_lives.cpp` (3 lives, 3->2->1 respawn current level preserving score/coins, third death game over resets lives and targets world_1_1, game over on 1-1 itself reloads 1-1, legacy initial map fallback, score/coins preserved).
+
+### 12.5 Real-time FPS overlay
+
+- `TextRenderer::renderFps(int fps)` draws a small `FPS N` label at the top-right (font size 12, right-aligned at `screenWidth - width - 8`, `y = 4`, with a translucent black backing for legibility over clouds). `Game::mainLoop` calls it after the HUD text and before the fade overlay. Screenshots `/tmp/pr4-hud/01-hud.png`, `/tmp/pr4-after-world_1_1` show `FPS 60`.
+
+### 12.6 Pipe/world passage: slow slide and enemy invincibility
+
+- Slower slides: `PortalSystem::ENTER_TICKS = 40`, `EMERGE_TICKS = 48` (was 20/24; 48 px at ~1.0-1.2 px per 100 Hz tick, ~0.40 s / ~0.48 s). Xvfb log: `Portal: entering` 3.29 s -> `Portal: arrived` 3.69 s (0.40 s). Mid-slide screenshot `/tmp/pr4-pipe/02-mid-slide.png` shows Mario partially inside the pipe.
+- Invincibility (exact behavior): `PortalSystem::isTriggeringPortal(world, player)` shares the trigger predicate (eligible player, grounded/input match, overlapping a `trigger=true` portal). `PhysicSystem::playerIsPipeInvincible` is true while the player has `PortalTransitComponent` or is triggering a portal; `checkXEnemyCollision`/`checkYEnemyCollision` do not emit `EnemyCollisionEvent` and `PlayerSystem::receive(EnemyCollisionEvent)` returns early in the same conditions, so no shrink/death can occur on the trigger tick, during the enter slide, or during the emerge slide. Inter-map transitions additionally freeze all world ticks (`LevelTransitionController::isWorldFrozen`) across fade-out, load, and fade-in, so no enemy collision can run during transition fades; invincibility ends when `restorePlayerAfterExit` removes `PortalTransitComponent` (on arrival in the destination room/map, which has a 40-tick portal cooldown but normal enemy vulnerability). Collectibles are unaffected.
+- Tests: `tests/test_portal.cpp` `SlowPipeSlideDurationsAndTriggerInvincibilityHelpers`, `TriggeringPredicateRequiresInputGroundOverlapAndEligibility`, `EnemyCollisionIsIgnoredWhileTriggeringOrInTransit` (trigger tick and transit ignore damage; after transit ends the same collision applies normal death).
+
+### 12.7 Performance diagnostics and fixes
+
+- `include/FrameProfiler.h` (header-only, unit-tested by `tests/test_frame_profiler.cpp`): per-frame phase timers, per-system tick times, frame-time avg/p50/p95/max, spike threshold (25 ms default), interval reset. `World::tick` (`ECS.h`) records each system duration into `World::lastSystemTickMs`.
+- `Game::mainLoop` instruments input, simulation ticks, poll/music, `Game::render` sub-phases (background, entities, tile rects, enemies-under, objects, map graphics, enemies-over, score text), HUD, and `EndDrawing`. Every 5 s heartbeat logs: `Perf:` frame/tick summary; `Perf phases ms avg/max:`; `Perf systems us avg/max:` (Camera, Player, Lift, Enemy, Animation, IdsMap, Physic, Tile, Lifecycle, Portal, Timer, Flag, Sound, Score); `Perf entities:` counts and drawn/total chunks. Up to five `Perf spike:` lines per interval log frame ms, ticks, top system, camera/player position, entity count. Instrumentation is `steady_clock` around coarse phases/system ticks and logs only at the heartbeat.
+- Fixes driven by the diagnostics:
+  1. `SpacialHashMapComponent` (`Components.h`) now stores only populated cells in an `unordered_map<int, unordered_set<int>>`; `clear()` is O(active cells) instead of allocating/resetting all `width * height` cells (6,330 for 1-1, 8,640 for 1-2) every tick.
+  2. `MapRenderer::drawChunks` culls chunks outside the camera view (visible world rect from `CameraComponent` target/offset/zoom) and exposes `backgroundChunkCount()/graphicsChunkCount()/lastDrawn*Chunks()`; `TextureRenderer::renderTileCollisionRect` no longer iterates all solid tiles unless `DEBUG` is defined.
+  3. Root `CMakeLists.txt` defaults `CMAKE_BUILD_TYPE` to `Release` when unset.
+- Measured results: pre-fix headless Mesa Xvfb baseline 1-1 `fps=17` (57.64 ms, loop avg 14.2 FPS) and 1-2 `fps=3` (358.68 ms, loop avg 3.4 FPS); post-fix both 1-1 and 1-2 run at `fps=60` (16.67 ms, loop avg 60.1 FPS) with chunks drawn `bg=1/7 gfx=1/7` (1-1) and `bg=1/12 gfx=1/12` (1-2), simulation ~0.5-0.65 ms/frame, per-system times sub-millisecond (logs `/tmp/pr4-after-world_1_1/game-session.log`, `/tmp/pr4-after-world_1_2/game-session.log`). On the user's desktop GPU session 1-1 previously averaged 43 FPS; the same fixes plus Release should hold the 60 FPS cap.
+- Tests: `tests/test_frame_profiler.cpp`, `tests/test_spatial_map.cpp` (existing sparse-hash semantics retained and passing).

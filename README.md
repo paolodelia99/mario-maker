@@ -23,6 +23,8 @@ you just need to run:
     mkdir build && cd build
     cmake .. 
 
+CMake defaults `CMAKE_BUILD_TYPE` to `Release` when it is not specified (the larger maps need optimized code to hold 60 FPS); pass `-DCMAKE_BUILD_TYPE=Debug` for an unoptimized debug build.
+
 Additional args could be:
 
 - `-G <Type_of_generator>`
@@ -43,6 +45,15 @@ Available maps in `assets/maps/` are:
 
 - `world_1_1.tmx` (default), `world_1_2.tmx`, `world_1_3.tmx` - the World 1 sequence. Completing 1-1 (flagpole/castle) loads 1-2, completing 1-2 loads 1-3, and completing 1-3 returns to the menu. In 1-2, pipes lead to the underground bonus rooms, and the Warp Zone pipes skip to 1-3.
 - `map_1.tmx`, `playground_world.tmx` - legacy maps.
+
+Gameplay notes:
+
+- **Lives**: Mario starts with 3 lives, shown as `LIVES N` in the HUD. Losing a life (enemy hit while small, or falling into a pit) reloads the current level from its default spawn as small Mario; score and coins are kept and accumulate across lives. On the last life the game resets to 3 lives and returns to the start of World 1-1 (or the initially opened map when it is not a `world_1_*` map).
+- **Fire Mario**: fireballs break breakable bricks on contact, and Fire/Super/Mega Mario also breaks them by bumping from below.
+- **Level end**: touching the flagpole plays the flagpole sound and lowers the flag; at the bottom the victory song plays while Mario does his hello/victory pose, and only after the song finishes does he automatically walk into the castle door and trigger the next level (or return to the menu after 1-3).
+- **World 1-3 trees**: tree trunks are background decoration and pass-through; only the green canopy tops are solid platforms.
+- **Pipes and transitions**: pipe entry/emerge slides are intentionally slow, and Mario is invincible to enemies while traversing a pipe and during level-transition fades.
+- **HUD**: a small real-time `FPS` counter is drawn at the top-right of the screen during gameplay. Detailed frame/system timing diagnostics are written to the session log every 5 seconds (`Perf:` and `Perf spike:` lines).
 
 ## Commands
 
@@ -176,7 +187,7 @@ The additional properties that an object, in this layer, can have are the follow
 - **Objects layer** additions for World 1:
   - `type=CASTLE`: non-solid walk-through castle backdrop; also used by the end-of-level flag sequence as the castle door target
   - `type=MOVING_PLATFORM`: solid moving lift. Properties: **axis** (`vertical` or `horizontal`, default `vertical`), **range_tiles** (int, default `3`, travel distance in tiles) and **speed** (float, default `0.8`, game pixels per physics tick). A 3-tile object (TMX 48x16) uses the 3-tile lift sprite; a 4-tile object (TMX 64x16) uses the 4-tile lift sprite
-  - `type=FINAL_FLAG_POLE`: ends the level; after Mario slides down the pole, walks to the nearest `CASTLE` to its right (or left when `left=true`), the map's `next_map` is loaded
+  - `type=FINAL_FLAG_POLE`: ends the level. Mario slides down the pole, plays the victory song in a hello/victory pose, then walks into the nearest `CASTLE` door (right, or left when `left=true`) and loads the map's `next_map`
 
 The additional props that the map itself must have are:
 
@@ -199,7 +210,7 @@ The three World 1 maps, the extras sprite atlas (castle and lifts) and the pipe 
 
 # Tests
 
-The project has a headless GoogleTest suite plus CTest checks for the generated World 1 maps, sprites, and pipe sound. Tests never open a window, audio device, or GPU texture. The `world1_tmx_converter_check`, `world1_sprites_check`, and `world1_pipe_sound_check` CTest checks are registered when Python 3 is found; the converter and sprite checks also require ImageMagick (`magick`, falling back to `convert`). From the repository root:
+The project has a headless GoogleTest suite plus CTest checks for the generated World 1 maps, sprites, and pipe sound. Tests never open a window, audio device, or GPU texture. Coverage includes fireball shooting and brick breaking (fireballs and Fire Mario bump), the flag victory pose/victory-song gating and fallback, slower pipe slides and enemy invincibility, World 1-3 pass-through trunks, lives/game-over rules (`GameRules`), and frame-profiler statistics. The `world1_tmx_converter_check`, `world1_sprites_check`, and `world1_pipe_sound_check` CTest checks are registered when Python 3 is found; the converter and sprite checks also require ImageMagick (`magick`, falling back to `convert`). From the repository root:
 
     cmake -S . -B build
     cmake --build build -j
