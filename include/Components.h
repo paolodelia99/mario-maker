@@ -609,32 +609,39 @@ struct SpacialHashMapComponent {
     }
 
     std::unordered_set<int> get(int x, int y) {
-        if (x < 0 || y < 0) return {-1};
-        if (x >= width_ || y >= height_) return {-1};
-        return spacialHashmap_.at(x + y * width_);
+        if (x < 0 || y < 0 || x >= static_cast<int>(width_) || y >= static_cast<int>(height_)) {
+            return {-1};
+        }
+        auto it = spacialHashmap_.find(x + y * static_cast<int>(width_));
+        if (it == spacialHashmap_.end() || it->second.empty()) {
+            return {-1};
+        }
+        return it->second;
     }
 
     void set(unsigned int x,unsigned int y, int entId) {
         if (x < width_ && y < height_) {
+            const int key = static_cast<int>(x + y * width_);
             if (entId != -1) {
-                spacialHashmap_.at(x + y * width_).insert(entId);
-                spacialHashmap_.at(x + y * width_).erase(-1);
+                auto& cell = spacialHashmap_[key];
+                cell.erase(-1);
+                cell.insert(entId);
             } else {
-                spacialHashmap_[x + y * width_] = std::unordered_set<int>{-1};
+                spacialHashmap_.erase(key);
             }
         }
     }
 
+    // Only populated cells are stored, so clearing is O(active cells) instead
+    // of O(width * height) allocations.
     void clear() {
-        for (int i = 0; i < width_ * height_; i++) {
-            spacialHashmap_[i] = std::unordered_set<int>{-1};
-        }
+        spacialHashmap_.clear();
     }
 
 public:
     unsigned int width_;
     unsigned int height_;
-    std::map<int, std::unordered_set<int>> spacialHashmap_;
+    std::unordered_map<int, std::unordered_set<int>> spacialHashmap_;
 };
 
 struct StaticEntitiesMapComponent {};
@@ -821,7 +828,8 @@ namespace Text {
     enum Type {
         COIN_COUNTER,
         SCORE_COUNTER,
-        TIMER
+        TIMER,
+        LIFE_COUNTER
     };
 }
 

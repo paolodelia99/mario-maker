@@ -30,6 +30,14 @@ public:
     // on missing ids map or invalid render textures.
     void buildStaticCaches(ECS::World* world);
 
+    size_t backgroundChunkCount() const { return backgroundChunks_.size(); }
+
+    size_t graphicsChunkCount() const { return graphicsChunks_.size(); }
+
+    size_t lastDrawnBackgroundChunks() const { return lastDrawnBackgroundChunks_; }
+
+    size_t lastDrawnGraphicsChunks() const { return lastDrawnGraphicsChunks_; }
+
 private:
     // One render target covering a CHUNK_TILES x CHUNK_TILES block of tiles.
     struct Chunk {
@@ -44,8 +52,9 @@ private:
     // Unloads valid render textures and empties the chunk list.
     void unloadChunks(std::vector<Chunk>& chunks);
 
-    // Blits chunks at their world positions (negative source height = flip).
-    void drawChunks(const std::vector<Chunk>& chunks);
+    // Blits chunks at their world positions (negative source height = flip),
+    // skipping chunks outside the active camera view.
+    void drawChunks(const std::vector<Chunk>& chunks, ECS::World* world, size_t& drawnCount);
 
     // Runs drawTile(i, j, dstX, dstY) for each tile inside each chunk target.
     template <typename DrawTile>
@@ -74,6 +83,8 @@ private:
     GameMap* map_;
     std::vector<Chunk> backgroundChunks_;
     std::vector<Chunk> graphicsChunks_;
+    size_t lastDrawnBackgroundChunks_ = 0;
+    size_t lastDrawnGraphicsChunks_ = 0;
 };
 
 

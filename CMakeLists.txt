@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.22)
 project(mario_maker)
 
+# Default to an optimized build when the caller did not choose one; gameplay
+# frame rate on the larger World 1 maps relies on optimized code.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release RelWithDebInfo MinSizeRel)
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

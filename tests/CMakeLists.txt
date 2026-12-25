@@ -13,6 +13,7 @@ set(LOGIC_SYSTEM_SOURCES
     ${CMAKE_SOURCE_DIR}/src/systems/LiftSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/PlayerLifecycleSystem.cpp
     ${CMAKE_SOURCE_DIR}/src/systems/TileSystem.cpp
+    ${CMAKE_SOURCE_DIR}/src/systems/PlayerSystem.cpp
 )
 
 set(TEST_SOURCES
@@ -31,6 +32,8 @@ set(TEST_SOURCES
     test_player_lifecycle.cpp
     test_level_transition.cpp
     test_world1_maps.cpp
+    test_fireball.cpp
+    test_frame_profiler.cpp
 )
 
 add_executable(mario_maker_tests

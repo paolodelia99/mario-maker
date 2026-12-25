@@ -6,8 +6,27 @@
 #include <cmath>
 #include <stdexcept>
 #include <Constants.h>
+#include <Components.h>
 #include "renderers/MapRenderer.h"
 #include "../include/Log.h"
+
+namespace {
+
+Rectangle cameraViewRect(ECS::World* world) {
+    if (!world) return Rectangle{0.0f, 0.0f, 0.0f, 0.0f};
+    auto* cameraEntity = world->findFirst<CameraComponent>();
+    if (!cameraEntity) return Rectangle{0.0f, 0.0f, 0.0f, 0.0f};
+    auto camera = cameraEntity->get<CameraComponent>();
+    const float zoom = camera->camera.zoom > 0.0f ? camera->camera.zoom : 1.0f;
+    const float halfWidth = camera->camera.offset.x / zoom;
+    const float halfHeight = camera->camera.offset.y / zoom;
+    return Rectangle{camera->camera.target.x - halfWidth,
+                     camera->camera.target.y - halfHeight,
+                     halfWidth * 2.0f,
+                     halfHeight * 2.0f};
+}
+
+} // namespace
 
 MapRenderer::~MapRenderer() {
     unloadChunks(backgroundChunks_);
@@ -51,14 +70,12 @@ MapRenderer::MapRenderer(GameMap *map, const char* filepath)
 }
 
 void MapRenderer::render(ECS::World* world, float delta) {
-    (void) world;
-    drawChunks(graphicsChunks_);
+    drawChunks(graphicsChunks_, world, lastDrawnGraphicsChunks_);
     renderOtherEntities(world, delta);
 }
 
 void MapRenderer::renderBackground(ECS::World* world) {
-    (void) world;
-    drawChunks(backgroundChunks_);
+    drawChunks(backgroundChunks_, world, lastDrawnBackgroundChunks_);
 }
 
 void MapRenderer::unloadChunks(std::vector<Chunk>& chunks) {
@@ -70,12 +87,24 @@ void MapRenderer::unloadChunks(std::vector<Chunk>& chunks) {
     chunks.clear();
 }
 
-void MapRenderer::drawChunks(const std::vector<Chunk>& chunks) {
+void MapRenderer::drawChunks(const std::vector<Chunk>& chunks, ECS::World* world, size_t& drawnCount) {
+    drawnCount = 0;
+    const Rectangle view = cameraViewRect(world);
+    const bool hasView = view.width > 0.0f && view.height > 0.0f;
     for (const Chunk& chunk : chunks) {
+        if (hasView) {
+            const Rectangle bounds{
+                    static_cast<float>(chunk.tileX * GAME_TILE_SIZE),
+                    static_cast<float>(chunk.tileY * GAME_TILE_SIZE),
+                    static_cast<float>(chunk.target.texture.width),
+                    static_cast<float>(chunk.target.texture.height)};
+            if (!CheckCollisionRecs(bounds, view)) continue;
+        }
         DrawTextureRec(chunk.target.texture,
                        Rectangle{0, 0, (float) chunk.target.texture.width, -(float) chunk.target.texture.height},
                        Vector2{(float) (chunk.tileX * GAME_TILE_SIZE), (float) (chunk.tileY * GAME_TILE_SIZE)},
                        WHITE);
+        ++drawnCount;
     }
 }
 

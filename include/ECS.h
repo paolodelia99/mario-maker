@@ -23,6 +23,7 @@ SOFTWARE.
 #include <functional>
 #include <vector>
 #include <algorithm>
+#include <chrono>
 #include <stdint.h>
 #include <type_traits>
 
@@ -805,15 +806,23 @@ namespace ECS
 #ifndef ECS_TICK_NO_CLEANUP
             cleanup();
 #endif
+            lastSystemTickMs.clear();
             for (auto* system : systems)
             {
+                const auto start = std::chrono::steady_clock::now();
 #ifdef ECS_TICK_TYPE_VOID
                 system->tick(this);
 #else
                 system->tick(this, data);
 #endif
+                const auto end = std::chrono::steady_clock::now();
+                lastSystemTickMs.push_back(
+                        std::chrono::duration<double, std::milli>(end - start).count());
             }
         }
+
+        // Per-system duration (ms) of the most recent tick(), in system registration order.
+        std::vector<double> lastSystemTickMs;
 
         EntityAllocator& getPrimaryAllocator()
         {
