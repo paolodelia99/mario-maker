@@ -49,13 +49,44 @@ void FlagSystem::tick(World *world, float delta) {
                 if (!hasFlag) {
                     winnerAABB->setBottom(flagPoleBottom_);
                 }
-                state_ = WALKING_TO_CASTE;
-                winner_->get<PlayerComponent>()->sit = false;
+                state_ = GREETING;
+                greetingTicks_ = 0;
+                victoryAudioFinished_ = false;
+                auto playerComponent = winner_->get<PlayerComponent>();
+                playerComponent->sit = false;
+                playerComponent->greet = true;
                 if (!winner_->has<GravityComponent>()) {
                     winner_->assign<GravityComponent>();
                 }
-                Log::info("End-of-level: flag lowered, walking to castle");
+                if (winner_->has<KineticComponent>()) {
+                    auto kinetic = winner_->get<KineticComponent>();
+                    kinetic->speedX_ = 0.0f;
+                    kinetic->speedY_ = 0.0f;
+                    kinetic->accX_ = 0.0f;
+                    kinetic->accY_ = 0.0f;
+                }
+                Log::info("End-of-level: flag lowered, victory pose");
                 world->emit<SoundEvent>(SoundEvent{SoundId::STAGE_CLEAR});
+            }
+            break;
+        }
+        case GREETING: {
+            auto playerComponent = winner_->get<PlayerComponent>();
+            playerComponent->sit = false;
+            playerComponent->greet = true;
+
+            ++greetingTicks_;
+            bool finished = victoryAudioFinished_;
+            if (!finished && greetingTicks_ >= VICTORY_FALLBACK_TICKS) {
+                Log::warn("End-of-level: victory song completion timed out after %d ticks",
+                          greetingTicks_);
+                finished = true;
+            }
+            if (finished) {
+                playerComponent->greet = false;
+                playerComponent->sit = false;
+                state_ = WALKING_TO_CASTE;
+                Log::info("End-of-level: victory pose complete, walking to castle");
             }
             break;
         }
@@ -63,6 +94,7 @@ void FlagSystem::tick(World *world, float delta) {
             auto winnerAABB = winner_->get<AABBComponent>();
             auto playerComponent = winner_->get<PlayerComponent>();
             playerComponent->sit = false;
+            playerComponent->greet = false;
             if (!winner_->has<GravityComponent>()) {
                 winner_->assign<GravityComponent>();
             }
@@ -82,16 +114,10 @@ void FlagSystem::tick(World *world, float delta) {
                 kinetic->accX_ = 0.0f;
                 kinetic->speedX_ = 0.0f;
                 playerComponent->sit = false;
-                playerComponent->greet = true;
+                playerComponent->greet = false;
                 state_ = DONE;
-                doneTicks_ = 30;
-                Log::info("End-of-level: reached castle door");
-            }
-            break;
-        }
-        case DONE: {
-            if (--doneTicks_ <= 0) {
                 active_ = false;
+                Log::info("End-of-level: reached castle door");
                 std::string nextMap;
                 auto* mapProperties = world->findFirst<MapPropertiesComponent>();
                 if (mapProperties) {
@@ -102,6 +128,8 @@ void FlagSystem::tick(World *world, float delta) {
             }
             break;
         }
+        case DONE:
+            break;
     }
 }
 
@@ -109,6 +137,18 @@ void FlagSystem::configure(World *world) {
     EntitySystem::configure(world);
 
     world->subscribe<CollisionWithFinalPoleEvent>(this);
+    world->subscribe<SoundFinishedEvent>(this);
+}
+
+void FlagSystem::receive(World *world, const SoundFinishedEvent &soundFinished) {
+    if (!active_ || state_ != GREETING || victoryAudioFinished_) {
+        return;
+    }
+    if (soundFinished.soundId != SoundId::STAGE_CLEAR) {
+        return;
+    }
+    victoryAudioFinished_ = true;
+    Log::info("End-of-level: victory song finished");
 }
 
 void FlagSystem::receive(World *world, const CollisionWithFinalPoleEvent &collisionWithFinalPole) {
@@ -138,7 +178,8 @@ void FlagSystem::receive(World *world, const CollisionWithFinalPoleEvent &collis
     }
     flagPoleBottom_ = poleAABB->bottom();
     state_ = TAKING_FLAG_DOWN;
-    doneTicks_ = 0;
+    greetingTicks_ = 0;
+    victoryAudioFinished_ = false;
     active_ = true;
 
     if (finalPole_->has<PoleComponent>() &&
@@ -182,6 +223,7 @@ void FlagSystem::receive(World *world, const CollisionWithFinalPoleEvent &collis
     finalPole_->remove<SolidComponent>();
 
     winner_->get<PlayerComponent>()->sit = true;
+    winner_->get<PlayerComponent>()->greet = false;
     winner_->get<CommandComponent>()->enable = false;
     winner_->remove<GravityComponent>();
     if (winner_->has<KineticComponent>()) {

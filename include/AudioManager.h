@@ -15,7 +15,9 @@ public:
 
     ~AudioManager();
 
-    void playSound(SoundId soundId);
+    bool playSound(SoundId soundId);
+
+    bool isSoundPlaying(SoundId soundId);
 
     void playMusic(MusicId musicId);
 

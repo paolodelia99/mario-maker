@@ -23,9 +23,18 @@ AudioManager::AudioManager() {
     musicMap_.insert({SMB1_MAIN_THEME, LoadMusicStream("../assets/audio/music/01 - Super Mario Bros.mp3")});
 }
 
-void AudioManager::playSound(SoundId soundId) {
+bool AudioManager::playSound(SoundId soundId) {
     auto it = soundMap_.find(soundId);
-    if (it != soundMap_.end() && IsSoundValid(it->second)) PlaySound(it->second);
+    if (it != soundMap_.end() && IsSoundValid(it->second)) {
+        PlaySound(it->second);
+        return true;
+    }
+    return false;
+}
+
+bool AudioManager::isSoundPlaying(SoundId soundId) {
+    auto it = soundMap_.find(soundId);
+    return it != soundMap_.end() && IsSoundValid(it->second) && IsSoundPlaying(it->second);
 }
 
 AudioManager::~AudioManager() {

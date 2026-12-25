@@ -26,6 +26,11 @@ void SoundSystem::unconfigure(World *world) {
 
 void SoundSystem::tick(World *world, ECS::DefaultTickData data) {
     EntitySystem::tick(world, data);
+
+    if (trackingSound_ && !audioManager_->isSoundPlaying(trackedSound_)) {
+        trackingSound_ = false;
+        world->emit<SoundFinishedEvent>(SoundFinishedEvent{trackedSound_});
+    }
 }
 
 bool doesSoundStopMusic(SoundId soundId) {
@@ -40,8 +45,17 @@ bool doesSoundStopMusic(SoundId soundId) {
 }
 
 void SoundSystem::receive(World *world, const SoundEvent &event) {
-    audioManager_->playSound(event.soundId);
+    const bool played = audioManager_->playSound(event.soundId);
     if (doesSoundStopMusic(event.soundId)) audioManager_->stopCurrentMusic();
+
+    if (event.soundId == SoundId::STAGE_CLEAR) {
+        if (played) {
+            trackedSound_ = event.soundId;
+            trackingSound_ = true;
+        } else {
+            world->emit<SoundFinishedEvent>(SoundFinishedEvent{event.soundId});
+        }
+    }
 }
 
 void SoundSystem::receive(World *world, const SetMusicEvent &event) {

@@ -86,14 +86,20 @@ TEST_F(FlagSystemTest, SequenceLowersFlagWalksToCastleDoorAndPostsNextMap) {
     EXPECT_FALSE(player->get<CommandComponent>()->enable);
     EXPECT_FALSE(player->has<GravityComponent>());
 
+    bool victorySoundFinished = false;
     for (int i = 0; i < 600; ++i) {
         scope.world->tick(0.0f);
+        if (!victorySoundFinished && flagSys->getState() == GREETING) {
+            scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::STAGE_CLEAR});
+            victorySoundFinished = true;
+        }
     }
 
+    EXPECT_TRUE(victorySoundFinished);
     EXPECT_EQ(counter->ticks, 600);
     EXPECT_FALSE(flagSys->isActive());
     EXPECT_EQ(flagSys->getState(), DONE);
-    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
+    EXPECT_FALSE(player->get<PlayerComponent>()->greet);
     EXPECT_NEAR(player->get<AABBComponent>()->getCenterX(), 544.0f, 1.0f);
 
     ECS::Entity* request = scope.world->findFirst<TransitionRequestComponent>();
@@ -116,10 +122,16 @@ TEST_F(FlagSystemTest, MissingFlagEntityStillCompletes) {
     scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
     EXPECT_TRUE(flagSys->isActive());
 
+    bool victorySoundFinished = false;
     for (int i = 0; i < 600; ++i) {
         scope.world->tick(0.0f);
+        if (!victorySoundFinished && flagSys->getState() == GREETING) {
+            scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::STAGE_CLEAR});
+            victorySoundFinished = true;
+        }
     }
 
+    EXPECT_TRUE(victorySoundFinished);
     EXPECT_FALSE(flagSys->isActive());
     EXPECT_EQ(flagSys->getState(), DONE);
     ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
@@ -140,8 +152,13 @@ TEST_F(FlagSystemTest, EmptyNextMapEmitsMenuReturnRequest) {
 
     scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
 
+    bool victorySoundFinished = false;
     for (int i = 0; i < 600; ++i) {
         scope.world->tick(0.0f);
+        if (!victorySoundFinished && flagSys->getState() == GREETING) {
+            scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::STAGE_CLEAR});
+            victorySoundFinished = true;
+        }
     }
 
     EXPECT_FALSE(flagSys->isActive());
@@ -179,10 +196,16 @@ TEST_F(FlagSystemTest, RepeatPoleCollisionWhileActiveIsIgnored) {
     EXPECT_FLOAT_EQ(flag->get<AABBComponent>()->top(), flagTopBefore);
     EXPECT_FLOAT_EQ(player->get<AABBComponent>()->top(), playerTopBefore);
 
+    bool victorySoundFinished = false;
     for (int i = 0; i < 600; ++i) {
         scope.world->tick(0.0f);
+        if (!victorySoundFinished && flagSys->getState() == GREETING) {
+            scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::STAGE_CLEAR});
+            victorySoundFinished = true;
+        }
     }
 
+    EXPECT_TRUE(victorySoundFinished);
     EXPECT_FALSE(flagSys->isActive());
     EXPECT_EQ(flagSys->getState(), DONE);
     ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
@@ -229,13 +252,19 @@ TEST_F(FlagSystemTest, FlagReachesBottomEvenWhenWinnerIsBlockedByPoleBaseBlock) 
     }
     EXPECT_GE(player->get<AABBComponent>()->top(), 350.0f);
 
+    bool victorySoundFinished = false;
     for (int i = 0; i < 600 && flagSys->isActive(); ++i) {
         scope.world->tick(0.0f);
+        if (!victorySoundFinished && flagSys->getState() == GREETING) {
+            scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::STAGE_CLEAR});
+            victorySoundFinished = true;
+        }
     }
 
+    EXPECT_TRUE(victorySoundFinished);
     EXPECT_FALSE(flagSys->isActive());
     EXPECT_EQ(flagSys->getState(), DONE);
-    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
+    EXPECT_FALSE(player->get<PlayerComponent>()->greet);
     ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
 }
 
@@ -253,12 +282,96 @@ TEST_F(FlagSystemTest, CastleWithoutPoleComponentDefaultsToRight) {
     scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
     EXPECT_TRUE(flagSys->isActive());
 
+    bool victorySoundFinished = false;
     for (int i = 0; i < 600; ++i) {
         scope.world->tick(0.0f);
+        if (!victorySoundFinished && flagSys->getState() == GREETING) {
+            scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::STAGE_CLEAR});
+            victorySoundFinished = true;
+        }
     }
 
+    EXPECT_TRUE(victorySoundFinished);
     EXPECT_FALSE(flagSys->isActive());
     EXPECT_EQ(flagSys->getState(), DONE);
-    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
+    EXPECT_FALSE(player->get<PlayerComponent>()->greet);
     EXPECT_NEAR(player->get<AABBComponent>()->getCenterX(), 544.0f, 1.0f);
+}
+
+TEST_F(FlagSystemTest, VictoryPoseWaitsForVictorySongBeforeWalkingToCastle) {
+    WorldScope scope;
+    FlagSystem* flagSys = static_cast<FlagSystem*>(scope.world->registerSystem(new FlagSystem()));
+
+    addMapProps(scope.world, "/abs/world_1_2.tmx");
+    makeWinnerFlag(scope.world);
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    ECS::Entity* player = makePlayer(scope.world);
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+
+    int ticksToPose = 0;
+    while (flagSys->isActive() && flagSys->getState() != GREETING && ticksToPose < 600) {
+        scope.world->tick(0.0f);
+        ++ticksToPose;
+    }
+    ASSERT_EQ(flagSys->getState(), GREETING);
+    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
+    EXPECT_FALSE(player->get<PlayerComponent>()->sit);
+    EXPECT_TRUE(player->has<GravityComponent>());
+
+    const float poseCenterX = player->get<AABBComponent>()->getCenterX();
+    // A wrong sound id must not end the pose.
+    scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::COIN});
+    for (int i = 0; i < 100; ++i) {
+        scope.world->tick(0.0f);
+    }
+    EXPECT_EQ(flagSys->getState(), GREETING);
+    EXPECT_TRUE(player->get<PlayerComponent>()->greet);
+    EXPECT_NEAR(player->get<AABBComponent>()->getCenterX(), poseCenterX, 0.01f);
+    EXPECT_EQ(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
+
+    scope.world->emit<SoundFinishedEvent>(SoundFinishedEvent{SoundId::STAGE_CLEAR});
+    scope.world->tick(0.0f);
+    EXPECT_EQ(flagSys->getState(), WALKING_TO_CASTE);
+    EXPECT_FALSE(player->get<PlayerComponent>()->greet);
+
+    for (int i = 0; i < 400 && flagSys->isActive(); ++i) {
+        scope.world->tick(0.0f);
+    }
+    EXPECT_FALSE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), DONE);
+    EXPECT_NEAR(player->get<AABBComponent>()->getCenterX(), 544.0f, 1.0f);
+    ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
+}
+
+TEST_F(FlagSystemTest, VictoryPoseFallsBackWhenNoAudioCompletionArrives) {
+    WorldScope scope;
+    FlagSystem* flagSys = static_cast<FlagSystem*>(scope.world->registerSystem(new FlagSystem()));
+
+    addMapProps(scope.world, "/abs/world_1_2.tmx");
+    makeWinnerFlag(scope.world);
+    ECS::Entity* pole = makePole(scope.world, 416.0f);
+    ECS::Entity* player = makePlayer(scope.world);
+    makeCastle(scope.world, 464.0f, 416.0f);
+
+    scope.world->emit<CollisionWithFinalPoleEvent>(CollisionWithFinalPoleEvent(player, pole));
+
+    for (int i = 0; i < 600 && flagSys->getState() != GREETING; ++i) {
+        scope.world->tick(0.0f);
+    }
+    ASSERT_EQ(flagSys->getState(), GREETING);
+
+    for (int i = 0; i < FlagSystem::VICTORY_FALLBACK_TICKS; ++i) {
+        scope.world->tick(0.0f);
+    }
+    EXPECT_EQ(flagSys->getState(), WALKING_TO_CASTE);
+
+    for (int i = 0; i < 400 && flagSys->isActive(); ++i) {
+        scope.world->tick(0.0f);
+    }
+    EXPECT_FALSE(flagSys->isActive());
+    EXPECT_EQ(flagSys->getState(), DONE);
+    EXPECT_NEAR(player->get<AABBComponent>()->getCenterX(), 544.0f, 1.0f);
+    ASSERT_NE(scope.world->findFirst<TransitionRequestComponent>(), nullptr);
 }
