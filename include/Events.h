@@ -89,6 +89,13 @@ struct SoundEvent {
     SoundId soundId;
 };
 
+struct SoundFinishedEvent {
+
+    explicit SoundFinishedEvent(SoundId soundId) : soundId(soundId) {}
+
+    SoundId soundId;
+};
+
 struct SetMusicEvent {
 
     SetMusicEvent(MusicId musicId) : musicId(musicId) {}

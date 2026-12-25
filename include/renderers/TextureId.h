@@ -170,5 +170,8 @@ enum TextureId {
     COIN_5,
     COIN_6,
     COIN_7,
-    COIN_8
+    COIN_8,
+    CASTLE_SMALL,
+    LIFT_3,
+    LIFT_4
 };

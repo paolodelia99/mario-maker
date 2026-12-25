@@ -5,6 +5,7 @@
 #include <Components.h>
 #include <Constants.h>
 #include "systems/PlayerSystem.h"
+#include "systems/PortalSystem.h"
 
 constexpr int RUNNING_ANIMATION_SPEED = 8;
 
@@ -631,6 +632,13 @@ void PlayerSystem::movePlayer(Entity *player) {
 void PlayerSystem::receive(World *world, const EnemyCollisionEvent &enemyCollisionEvent) {
     Entity* player = enemyCollisionEvent.player;
     Entity* enemy = enemyCollisionEvent.enemy;
+
+    // Invincible while traversing a pipe (enter/emerge slide) and on the tick a
+    // portal is triggered.
+    if (player->has<PortalTransitComponent>() ||
+        PortalSystem::isTriggeringPortal(world, player)) {
+        return;
+    }
 
     if (player->has<SuperComponent>() || player->has<SuperFlameComponent>()
             || player->has<MegaComponent>()) {

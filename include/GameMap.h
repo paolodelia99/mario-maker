@@ -14,9 +14,14 @@
 #include "Components.h"
 #include "ECS.h"
 
+std::string resolveMapPath(const std::string& currentMapPath, const std::string& target);
+
 class GameMap {
 public:
     GameMap(std::string filename);
+
+    GameMap(const GameMap&) = delete;
+    GameMap& operator=(const GameMap&) = delete;
 
     virtual ~GameMap();
 
@@ -28,7 +33,7 @@ public:
 
     int getPixelWidth() const;
 
-    void loadMap(ECS::World* world);
+    void loadMap(ECS::World* world, bool loadTextures = true);
 
     [[nodiscard]] bool isMapLoaded() {
         return loaded_;
@@ -65,6 +70,13 @@ private:
             std::vector<tmx::Property> properties,
             std::string layerName);
 
+    void loadPortalEntity(
+            ECS::Entity* ent,
+            tmx::FloatRect AABB,
+            const std::vector<tmx::Property>& properties);
+
+    void freeLayers();
+
     void createEnemy(ECS::Entity *ent, std::vector<tmx::Property> properties);
 
     void setEnemyType(ECS::Entity *ent, std::string type);
@@ -85,6 +97,9 @@ private:
     Vector2 spawnPositionP1_;
     Vector2 spawnPostionP2_;
     std::map<unsigned int, TileTexture> mapTextureTable_;
+    std::string nextMapRaw_;
+    std::vector<Rectangle> cameraRegions_;
+    bool texturesLoaded_ = false;
 };
 
 

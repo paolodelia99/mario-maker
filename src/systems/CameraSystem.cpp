@@ -44,6 +44,33 @@ void CameraSystem::followLeadPlayer(World *world) {
 
     if (leadPlayer) {
         AABBComponent playerAABB = leadPlayer->get<AABBComponent>().get();
+        std::vector<Rectangle> regions;
+        if (Entity* mapProperties = world->findFirst<MapPropertiesComponent>()) {
+            regions = mapProperties->get<MapPropertiesComponent>()->cameraRegions;
+        }
+        const float screenW = static_cast<float>(screenWidth_);
+        const float screenH = static_cast<float>(screenHeight_);
+        const float mapW = static_cast<float>(mapWidth_);
+        const float mapH = static_cast<float>(mapHeight_);
+
+        auto clampTarget = [this, &playerAABB, &regions, screenW, screenH, mapW, mapH]() {
+            pCamera_->camera.target = clampCameraTarget(
+                    pCamera_->camera.target,
+                    playerAABB.collisionBox_,
+                    regions,
+                    screenW,
+                    screenH,
+                    mapW,
+                    mapH);
+        };
+
+        if (pCamera_->snap) {
+            pCamera_->camera.target.x = playerAABB.getCenterX();
+            pCamera_->camera.target.y = playerAABB.top();
+            clampTarget();
+            pCamera_->snap = false;
+            return;
+        }
 
         if (playerAABB.right() >= pCamera_->camera.target.x) {
             pCamera_->camera.target.x = playerAABB.right();
@@ -56,17 +83,7 @@ void CameraSystem::followLeadPlayer(World *world) {
         pCamera_->camera.target.y = playerAABB.top();
 
         // Check if the camera doesn't exist the map
-        if (pCamera_->camera.target.x < screenWidth_ / 2) {
-            pCamera_->camera.target.x = screenWidth_ / 2;
-        } else if (pCamera_->camera.target.x > mapWidth_ - screenWidth_ / 2) {
-            pCamera_->camera.target.x = mapWidth_ - screenWidth_ / 2;
-        }
-
-        if (pCamera_->camera.target.y < screenHeight_ / 2) {
-            pCamera_->camera.target.y = screenHeight_ / 2;
-        } else if (pCamera_->camera.target.y > mapHeight_ - screenHeight_ / 2) {
-            pCamera_->camera.target.y = mapHeight_ - screenHeight_ / 2;
-        }
+        clampTarget();
     }
 }
 

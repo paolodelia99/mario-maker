@@ -33,6 +33,24 @@ ECS::Entity* addLeadPlayer(ECS::World* world, float x, float y) {
     return player;
 }
 
+ECS::Entity* addCamera(ECS::World* world, float mapW, float mapH,
+                       Vector2 initialTarget = Vector2{352.0f, 208.0f}) {
+    ECS::Entity* camera = world->create();
+    camera->assign<CameraComponent>(
+            initialTarget,
+            Vector2{352.0f, 208.0f},
+            0.0f,
+            1.0f);
+    world->registerSystem(new CameraSystem(kScreenW, kScreenH,
+                                           static_cast<int>(mapW), static_cast<int>(mapH)));
+    return camera;
+}
+
+void addCameraRegions(ECS::World* world, std::vector<Rectangle> regions) {
+    ECS::Entity* props = world->create();
+    props->assign<MapPropertiesComponent>(MapPropertiesComponent{"", std::move(regions)});
+}
+
 TEST(CameraSystemTest, MissingCameraThrowsInvalidArgumentInsteadOfSegfault) {
     WorldScope scope;
 
@@ -114,6 +132,186 @@ TEST(CameraSystemTest, DefreezesCloseFrozenEnemiesAndFreezesDistantCannons) {
     EXPECT_TRUE(distantEnemy->has<FrozenComponent>());
     EXPECT_TRUE(farCannon->has<FrozenComponent>());
     EXPECT_FALSE(closeCannon->has<FrozenComponent>());
+}
+
+TEST(CameraSystemTest, SnapJumpsBackwardsAndVerticallyWithoutPan) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = scope.world->create();
+    cameraEntity->assign<CameraComponent>(
+            Vector2{3000.0f, 400.0f},
+            Vector2{352.0f, 208.0f},
+            0.0f,
+            1.0f);
+    scope.world->registerSystem(new CameraSystem(kScreenW, kScreenH, 4000, 960));
+
+    ECS::Entity* player = addLeadPlayer(scope.world, 1536.0f, 544.0f);
+    auto camera = cameraEntity->get<CameraComponent>();
+    camera->snap = true;
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1552.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 544.0f);
+    EXPECT_FALSE(camera->snap);
+
+    auto aabb = player->get<AABBComponent>();
+    aabb->setLeft(1500.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1552.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 544.0f);
+    EXPECT_FALSE(camera->snap);
+}
+
+TEST(CameraSystemTest, SnapClampsToMapBounds) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = scope.world->create();
+    cameraEntity->assign<CameraComponent>(
+            Vector2{3000.0f, 400.0f},
+            Vector2{352.0f, 208.0f},
+            0.0f,
+            1.0f);
+    scope.world->registerSystem(new CameraSystem(kScreenW, kScreenH, 4000, 960));
+
+    addLeadPlayer(scope.world, 10.0f, 0.0f);
+    auto camera = cameraEntity->get<CameraComponent>();
+    camera->snap = true;
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 352.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 208.0f);
+    EXPECT_FALSE(camera->snap);
+}
+
+TEST(CameraSystemTest, RegionBandClampsFollowVertically) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = addCamera(scope.world, 6752.0f, 960.0f);
+    addCameraRegions(scope.world, {Rectangle{0.0f, 0.0f, 6752.0f, 480.0f}});
+    ECS::Entity* player = addLeadPlayer(scope.world, 500.0f, 100.0f);
+    auto aabb = player->get<AABBComponent>();
+    auto camera = cameraEntity->get<CameraComponent>();
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 532.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 208.0f);
+
+    aabb->setTop(250.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 532.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 250.0f);
+
+    aabb->setTop(400.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 272.0f);
+
+    aabb->setLeft(6600.0f);
+    aabb->setTop(250.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 6400.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 250.0f);
+}
+
+TEST(CameraSystemTest, RegionBandClampsSnap) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity =
+            addCamera(scope.world, 6752.0f, 960.0f, Vector2{3000.0f, 400.0f});
+    addCameraRegions(scope.world, {Rectangle{0.0f, 0.0f, 6752.0f, 480.0f}});
+    ECS::Entity* player = addLeadPlayer(scope.world, 500.0f, 100.0f);
+    auto aabb = player->get<AABBComponent>();
+    auto camera = cameraEntity->get<CameraComponent>();
+    camera->snap = true;
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 516.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 208.0f);
+    EXPECT_FALSE(camera->snap);
+
+    aabb->setLeft(6700.0f);
+    aabb->setTop(400.0f);
+    camera->snap = true;
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 6400.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 272.0f);
+    EXPECT_FALSE(camera->snap);
+}
+
+TEST(CameraSystemTest, NarrowInteriorRegionCentersHorizontally) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = addCamera(scope.world, 6752.0f, 960.0f,
+                                          Vector2{0.0f, 0.0f});
+    addCameraRegions(scope.world, {Rectangle{1536.0f, 480.0f, 512.0f, 480.0f}});
+    ECS::Entity* player = addLeadPlayer(scope.world, 1568.0f, 700.0f);
+    auto aabb = player->get<AABBComponent>();
+    auto camera = cameraEntity->get<CameraComponent>();
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1792.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 700.0f);
+
+    aabb->setLeft(1900.0f);
+    aabb->setTop(500.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1792.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 688.0f);
+
+    aabb->setTop(900.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1792.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 752.0f);
+}
+
+TEST(CameraSystemTest, NarrowLeftEdgeRegionAlignsViewportToMapStart) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = addCamera(scope.world, 6752.0f, 960.0f,
+                                          Vector2{500.0f, 500.0f});
+    addCameraRegions(scope.world, {Rectangle{0.0f, 0.0f, 512.0f, 480.0f}});
+    ECS::Entity* player = addLeadPlayer(scope.world, 192.0f, 384.0f);
+    auto aabb = player->get<AABBComponent>();
+    auto camera = cameraEntity->get<CameraComponent>();
+
+    camera->snap = true;
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 352.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 272.0f);
+    EXPECT_FALSE(camera->snap);
+
+    aabb->setLeft(450.0f);
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 352.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 272.0f);
+}
+
+TEST(CameraSystemTest, NarrowRightEdgeRegionAlignsViewportToMapEnd) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = addCamera(scope.world, 2000.0f, 1000.0f,
+                                          Vector2{0.0f, 0.0f});
+    addCameraRegions(scope.world, {Rectangle{1488.0f, 0.0f, 512.0f, 480.0f}});
+    ECS::Entity* player = addLeadPlayer(scope.world, 1500.0f, 300.0f);
+    auto camera = cameraEntity->get<CameraComponent>();
+    camera->snap = true;
+
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1648.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 272.0f);
+}
+
+TEST(CameraSystemTest, NoRegionsFallbackPreservesLegacyClamp) {
+    WorldScope scope;
+    ECS::Entity* cameraEntity = addCameraAndSystem(scope.world);
+    addCameraRegions(scope.world, {});
+    ECS::Entity* player = addLeadPlayer(scope.world, 10.0f, 0.0f);
+    auto aabb = player->get<AABBComponent>();
+    auto camera = cameraEntity->get<CameraComponent>();
+
+    camera->snap = true;
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 352.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 208.0f);
+
+    aabb->setLeft(2500.0f);
+    aabb->setTop(2000.0f);
+    camera->snap = true;
+    scope.world->tick(0.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.x, 1648.0f);
+    EXPECT_FLOAT_EQ(camera->camera.target.y, 792.0f);
 }
 
 } // namespace

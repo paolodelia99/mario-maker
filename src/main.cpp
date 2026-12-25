@@ -1,6 +1,7 @@
 #include <exception>
 #include <string>
 #include <raylib.h>
+#include "../include/Constants.h"
 #include "../include/Log.h"
 #include "../include/Menu.h"
 
@@ -9,7 +10,7 @@ int main(int argc, char** argv) {
     SetTraceLogCallback(raylibTraceLogCallback);
     SetTraceLogLevel(LOG_WARNING);
 
-    const char* mapFilepath = nullptr;
+    const char* mapFilepath = DEFAULT_WORLD_MAP_PATH;
 
     if (argc == 2) {
         mapFilepath = argv[1];

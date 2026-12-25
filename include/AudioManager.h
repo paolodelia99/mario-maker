@@ -15,7 +15,9 @@ public:
 
     ~AudioManager();
 
-    void playSound(SoundId soundId);
+    bool playSound(SoundId soundId);
+
+    bool isSoundPlaying(SoundId soundId);
 
     void playMusic(MusicId musicId);
 
@@ -32,7 +34,7 @@ public:
 private:
     std::unordered_map<SoundId, Sound> soundMap_;
     std::unordered_map<MusicId, Music> musicMap_;
-    Music currentMusic_;
+    Music currentMusic_{};
     bool pause = true;
 };
 

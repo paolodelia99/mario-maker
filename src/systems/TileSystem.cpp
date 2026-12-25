@@ -259,7 +259,17 @@ void TileSystem::manageBounceComponents(World *world) {
                 if (questionComponent->coin) createCoin(world, ent);
                 if (questionComponent->superMarioMushroom) spawnSuperMarioMushroom(world, ent);
                 if (questionComponent->megaMushroom) spawnMegaMushroom(world, ent);
-                if (questionComponent->flameMushroom) spawnFlameMushroom(world, ent);
+                if (questionComponent->flameMushroom) {
+                    ECS::Entity* player = world->findFirst<PlayerComponent>();
+                    bool isPowered = player && (player->has<SuperComponent>()
+                                                || player->has<SuperFlameComponent>()
+                                                || player->has<MegaComponent>());
+                    if (isPowered) {
+                        spawnFlameMushroom(world, ent);
+                    } else {
+                        spawnSuperMarioMushroom(world, ent);
+                    }
+                }
                 if (questionComponent->oneUpMushroom) spawnOneUpMushroom(world, ent);
                 ent->remove<QuestionBlockComponent>();
                 ent->remove<BounceComponent>();

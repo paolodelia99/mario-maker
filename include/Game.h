@@ -6,10 +6,14 @@
 #define MARIO_MAKER_GAME_H
 #include <raylib.h>
 #include <iostream>
+#include <string>
 #include "ECS.h"
 #include "Constants.h"
 #include "GameMap.h"
+#include "GameRules.h"
 #include "AudioManager.h"
+#include "FrameProfiler.h"
+#include "LevelTransition.h"
 #include "renderers/MapRenderer.h"
 #include "renderers/TextureRenderer.h"
 #include "renderers/EnemiesRenderer.h"
@@ -24,6 +28,9 @@
 #include "systems/EnemySystem.h"
 #include "systems/FlagSystem.h"
 #include "systems/IdsMapSystem.h"
+#include "systems/LiftSystem.h"
+#include "systems/PlayerLifecycleSystem.h"
+#include "systems/PortalSystem.h"
 #include "systems/ScoreSystem.h"
 #include "systems/SoundSystem.h"
 
@@ -36,10 +43,13 @@ public:
     virtual ~Game();
 
 private:
+    void unloadWorld();
 
-    void initWorld();
+    bool loadLevel(const std::string& mapPath, const std::string& spawnPortalId = "");
 
-    void initPlayers();
+    void initWorld(const std::string& spawnPortalId = "");
+
+    void initPlayers(const std::string& spawnPortalId = "");
 
     void registerSystems();
 
@@ -49,13 +59,16 @@ private:
 
     void render(float d);
 
-    void initTextEntities();
+    void initTextEntities(int scoreInit = 0, int coinInit = 0,
+                          int livesInit = GameRules::STARTING_LIVES);
 
     void startMusic();
 
     void updateMusicStream();
 
-    void restartGame();
+    void pollTransitionRequest();
+
+    void captureProgressFromWorld(bool includePower);
 
 private:
     bool run;
@@ -73,7 +86,11 @@ private:
     EnemiesRenderer *enemiesRenderer;
     ObjectRenderer* objectRenderer;
     TextRenderer* textRenderer_;
-    bool restart = false;
+    std::string initialMapPath_;
+    std::string currentMapPath_;
+    LevelTransitionController transition_;
+    GameRules::Progress progress_;
+    Perf::FrameProfiler profiler_;
 };
 
 

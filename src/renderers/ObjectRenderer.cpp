@@ -2,6 +2,7 @@
 // Created by paolo on 03/02/21.
 //
 #include "renderers/ObjectRenderer.h"
+#include "Log.h"
 
 ObjectRenderer::ObjectRenderer(const char *filepath) : Renderer(filepath) {
     texturePositions_.insert({FINAL_FLAG_POLE, Rectangle{770, 510, TILE_SIZE / 2, 152}});
@@ -51,7 +52,25 @@ ObjectRenderer::ObjectRenderer(const char *filepath) : Renderer(filepath) {
     texturePositions_.insert({COIN_50_7, Rectangle{199, 236, TILE_SIZE * 2, TILE_SIZE * 2}});
     texturePositions_.insert({COIN_50_8, Rectangle{232, 236, TILE_SIZE * 2, TILE_SIZE * 2}});
 
+    extrasPositions_.insert({CASTLE_SMALL, Rectangle{0, 0, 80, 80}});
+    extrasPositions_.insert({LIFT_3, Rectangle{0, 80, 48, 8}});
+    extrasPositions_.insert({LIFT_4, Rectangle{0, 96, 64, 8}});
+
     loadAtlas();
+
+    extrasAtlas_ = LoadTexture("../assets/tilesets/world1-objects.png");
+    if (IsTextureValid(extrasAtlas_)) {
+        SetTextureFilter(extrasAtlas_, TEXTURE_FILTER_POINT);
+    } else {
+        Log::warn("ObjectRenderer: extras atlas not loaded: ../assets/tilesets/world1-objects.png");
+    }
+}
+
+ObjectRenderer::~ObjectRenderer() {
+    if (IsTextureValid(extrasAtlas_)) {
+        UnloadTexture(extrasAtlas_);
+        extrasAtlas_ = {};
+    }
 }
 
 void ObjectRenderer::render(ECS::World *world) {
@@ -60,6 +79,15 @@ void ObjectRenderer::render(ECS::World *world) {
         auto textureComponent = obj->get<TextureComponent>();
         bool flipH = textureComponent->flipH;
         bool flipV = textureComponent->flipV;
+
+        auto extrasIt = extrasPositions_.find(textureComponent->textureId_);
+        if (extrasIt != extrasPositions_.end()) {
+            if (IsTextureValid(extrasAtlas_)) {
+                DrawTexturePro(extrasAtlas_, extrasIt->second, aabb->collisionBox_,
+                               Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+            }
+            continue;
+        }
 
         Renderer::renderEntityTexture(textureComponent->textureId_, aabb->collisionBox_, flipH, flipV);
     }

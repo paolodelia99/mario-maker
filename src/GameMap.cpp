@@ -3,10 +3,75 @@
 //
 
 #include <cmath>
+#include <filesystem>
 #include <iostream>
+#include <sstream>
 #include <Constants.h>
 #include "../include/GameMap.h"
 #include "../include/Log.h"
+
+namespace {
+
+std::string trimCopy(const std::string& text) {
+    const size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return "";
+    }
+    const size_t last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
+}
+
+std::vector<Rectangle> parseCameraRegions(const std::string& raw) {
+    std::vector<Rectangle> regions;
+    std::stringstream entries(raw);
+    std::string entry;
+    while (std::getline(entries, entry, ';')) {
+        entry = trimCopy(entry);
+        if (entry.empty()) {
+            continue;
+        }
+        std::stringstream fields(entry);
+        std::string field;
+        std::vector<int> values;
+        while (std::getline(fields, field, ',')) {
+            field = trimCopy(field);
+            try {
+                size_t consumed = 0;
+                const int value = std::stoi(field, &consumed);
+                if (consumed != field.size()) {
+                    throw std::invalid_argument("trailing characters");
+                }
+                values.push_back(value);
+            } catch (const std::exception&) {
+                values.clear();
+                break;
+            }
+        }
+        if (values.size() != 4 || values[2] <= 0 || values[3] <= 0) {
+            Log::warn("Ignoring invalid camera_regions entry: %s", entry.c_str());
+            continue;
+        }
+        regions.push_back(Rectangle{
+                static_cast<float>(values[0] * GAME_TILE_SIZE),
+                static_cast<float>(values[1] * GAME_TILE_SIZE),
+                static_cast<float>(values[2] * GAME_TILE_SIZE),
+                static_cast<float>(values[3] * GAME_TILE_SIZE)});
+    }
+    return regions;
+}
+
+} // namespace
+
+std::string resolveMapPath(const std::string& currentMapPath, const std::string& target) {
+    if (target.empty()) {
+        return "";
+    }
+    namespace fs = std::filesystem;
+    fs::path base = fs::absolute(fs::path(currentMapPath)).lexically_normal().parent_path();
+    fs::path targetPath(target);
+    fs::path resolved = targetPath.is_absolute() ? targetPath : (base / targetPath);
+    return resolved.lexically_normal().string();
+}
 
 GameMap::GameMap(std::string filename)
 :name(filename)
@@ -14,17 +79,37 @@ GameMap::GameMap(std::string filename)
     loaded_ = false;
     width_ = 0;
     height_ = 0;
+    graphicsLayer_ = nullptr;
+    backgroundLayer_ = nullptr;
+    texturesLoaded_ = false;
+    spawnPositionP1_ = {0.0f, 0.0f};
+    spawnPostionP2_ = {0.0f, 0.0f};
+    cameraRegions_.clear();
 }
 
 GameMap::~GameMap() {
-    for (int i = 0; i < width_; i++)
-    {
-        delete[] graphicsLayer_[i];
-        delete[] backgroundLayer_[i];
+    freeLayers();
+    unloadTextures();
+}
+
+void GameMap::freeLayers() {
+    if (graphicsLayer_ != nullptr) {
+        for (int i = 0; i < width_; i++) {
+            delete[] graphicsLayer_[i];
+        }
+        delete[] graphicsLayer_;
+        graphicsLayer_ = nullptr;
+    }
+    if (backgroundLayer_ != nullptr) {
+        for (int i = 0; i < width_; i++) {
+            delete[] backgroundLayer_[i];
+        }
+        delete[] backgroundLayer_;
+        backgroundLayer_ = nullptr;
     }
 }
 
-void GameMap::loadMap(ECS::World* world) {
+void GameMap::loadMap(ECS::World* world, bool loadTextures) {
     tmx::Map map;
     if(map.load(name))
     {
@@ -34,11 +119,17 @@ void GameMap::loadMap(ECS::World* world) {
         // Load properties
         loadProperties(map.getProperties());
 
+        ECS::Entity* mapProperties = world->create();
+        mapProperties->assign<MapPropertiesComponent>(
+                MapPropertiesComponent{resolveMapPath(name, nextMapRaw_), cameraRegions_});
+
         // Load layers
         std::set<unsigned int> usedTiles = loadLayers(map.getLayers(), world);
 
         // Load tileset
-        loadMapTiles(const_cast<std::vector<tmx::Tileset> &>(map.getTilesets()), usedTiles);
+        if (loadTextures) {
+            loadMapTiles(const_cast<std::vector<tmx::Tileset> &>(map.getTilesets()), usedTiles);
+        }
     } else {
         Log::error("Map load failed: %s", name.c_str());
         throw "Cannot load map from " + name;
@@ -50,6 +141,7 @@ void GameMap::loadMap(ECS::World* world) {
 }
 
 void GameMap::loadMapBasicInfo(const tmx::Vector2u &orientation) {
+    freeLayers();
     width_ = orientation.x;
     height_ = orientation.y;
 
@@ -57,13 +149,15 @@ void GameMap::loadMapBasicInfo(const tmx::Vector2u &orientation) {
     backgroundLayer_ = new unsigned int*[width_];
     for (int i = 0; i < width_; i++)
     {
-        graphicsLayer_[i] = new unsigned int[height_];
-        backgroundLayer_[i] = new unsigned int[height_];
+        graphicsLayer_[i] = new unsigned int[height_]();
+        backgroundLayer_[i] = new unsigned int[height_]();
     }
 }
 
 void GameMap::loadProperties(const std::vector<tmx::Property> properties) {
-    Vector2 marioSpawn;
+    Vector2 marioSpawn = {0.0f, 0.0f};
+    nextMapRaw_.clear();
+    cameraRegions_.clear();
     for (const tmx::Property& property : properties)
     {
         if (property.getName() == "spawn_mario_x") {
@@ -71,6 +165,10 @@ void GameMap::loadProperties(const std::vector<tmx::Property> properties) {
 
         } else if (property.getName() == "spawn_mario_y") {
             marioSpawn.y = property.getIntValue();
+        } else if (property.getName() == "next_map" && property.getType() == tmx::Property::Type::String) {
+            nextMapRaw_ = property.getStringValue();
+        } else if (property.getName() == "camera_regions" && property.getType() == tmx::Property::Type::String) {
+            cameraRegions_ = parseCameraRegions(property.getStringValue());
         }
     }
 
@@ -86,6 +184,12 @@ std::set<unsigned int> GameMap::loadLayers(const std::vector<tmx::Layer::Ptr>& l
         if(layer->getType() == tmx::Layer::Type::Object)
         {
             std::string layerName = layer->getName();
+            if (layerName != "ground" && layerName != "pipes" && layerName != "bricks" &&
+                layerName != "question_block" && layerName != "square_brick" &&
+                layerName != "enemies" && layerName != "objects" && layerName != "portals") {
+                Log::warn("Skipping unknown object layer: %s", layerName.c_str());
+                continue;
+            }
             const auto& objectLayer = layer->getLayerAs<tmx::ObjectGroup>();
             const auto& objects = objectLayer.getObjects();
 
@@ -100,13 +204,18 @@ std::set<unsigned int> GameMap::loadLayers(const std::vector<tmx::Layer::Ptr>& l
         }
         else if(layer->getType() == tmx::Layer::Type::Tile)
         {
-            unsigned int** mapToLoad;
+            unsigned int** mapToLoad = nullptr;
             if (layer->getName() == "background")
             {
                 mapToLoad = backgroundLayer_;
             } else if (layer->getName() == "graphics")
             {
                 mapToLoad = graphicsLayer_;
+            }
+
+            if (mapToLoad == nullptr) {
+                Log::warn("Skipping unknown tile layer: %s", layer->getName().c_str());
+                continue;
             }
 
             const auto& tileLayer = layer->getLayerAs<tmx::TileLayer>();
@@ -148,10 +257,9 @@ void GameMap::loadMapTiles(std::vector<tmx::Tileset> &tileset, const std::set<un
         if (usedTiles.count(tile.ID))
         {
             Texture2D texture2D = getTexture(tile.imagePath, tile.imagePosition, tile.imageSize);
-            TileTexture pTileTexture = static_cast<TileTexture>(malloc(sizeof(TileTexture)));
-            pTileTexture->texture = texture2D;
-            pTileTexture->id = tile.ID;
+            auto* pTileTexture = new TileTexture_{texture2D, static_cast<int8_t>(tile.ID)};
             mapTextureTable_.insert(std::make_pair(tile.ID, pTileTexture));
+            texturesLoaded_ = true;
         }
     }
 }
@@ -168,10 +276,18 @@ Texture2D GameMap::getTexture(unsigned int id)
 
 void GameMap::unloadTextures()
 {
+    if (!texturesLoaded_) {
+        return;
+    }
     for (const auto &p : mapTextureTable_)
     {
-        UnloadTexture(p.second->texture);
+        if (IsTextureValid(p.second->texture)) {
+            UnloadTexture(p.second->texture);
+        }
+        delete p.second;
     }
+    mapTextureTable_.clear();
+    texturesLoaded_ = false;
 }
 
 int GameMap::getHeight() const {
@@ -215,6 +331,11 @@ void GameMap::loadTileEntity(
         tmx::FloatRect AABB,
         std::vector<tmx::Property> properties,
         std::string layerName) {
+    if (layerName == "portals") {
+        loadPortalEntity(ent, AABB, properties);
+        return;
+    }
+
     // Adjust coordinates
     float x = std::round((AABB.left * 2) / 32) * 32;
     float y = std::round((AABB.top * 2) / 32) * 32;
@@ -226,7 +347,7 @@ void GameMap::loadTileEntity(
         width = GAME_TILE_SIZE * n;
     }
 
-    if (std::round(AABB.width) <= TILE_SIZE + 2) {
+    if (std::round(AABB.height) <= TILE_SIZE + 2) {
         height = GAME_TILE_SIZE;
     } else {
         int n = (int) std::round(AABB.height / 16);
@@ -292,6 +413,47 @@ void GameMap::loadTileEntity(
         }
         ent->assign<BounceComponent>();
     }
+}
+
+void GameMap::loadPortalEntity(
+        ECS::Entity* ent,
+        tmx::FloatRect AABB,
+        const std::vector<tmx::Property>& properties) {
+    float x = std::round(AABB.left * 2.0f);
+    float y = std::round(AABB.top * 2.0f);
+    float w = std::round(AABB.width * 2.0f);
+    float h = std::round(AABB.height * 2.0f);
+    ent->assign<AABBComponent>(Rectangle{x, y, w, h});
+
+    PortalComponent portal;
+    std::string targetMapRaw;
+    for (const auto& property : properties) {
+        if (property.getName() == "id") {
+            portal.id = property.getStringValue();
+        } else if (property.getName() == "target_portal") {
+            portal.targetPortalId = property.getStringValue();
+        } else if (property.getName() == "direction") {
+            portal.direction = property.getStringValue();
+        } else if (property.getName() == "trigger") {
+            portal.trigger = property.getBoolValue();
+        } else if (property.getName() == "exit_mode") {
+            portal.exitMode = property.getStringValue();
+        } else if (property.getName() == "exit_direction") {
+            portal.exitDirection = property.getStringValue();
+        } else if (property.getName() == "target_map") {
+            targetMapRaw = property.getStringValue();
+        }
+    }
+
+    std::string resolvedTarget = resolveMapPath(name, targetMapRaw);
+    if (!resolvedTarget.empty()) {
+        std::string currentAbs = std::filesystem::absolute(name).lexically_normal().string();
+        if (resolvedTarget == currentAbs) {
+            resolvedTarget.clear();
+        }
+    }
+    portal.targetMap = resolvedTarget;
+    ent->assign<PortalComponent>(portal);
 }
 
 Enemy::BulletType getBulletType(const std::string stringType) {
@@ -462,6 +624,34 @@ void GameMap::createPiranhaPlant(ECS::World* world, float spawnX, float spawnY) 
 }
 
 void GameMap::createObject(ECS::Entity *entity, std::vector<tmx::Property> properties) {
+    std::string objectType;
+    for (const auto& property : properties) {
+        if (property.getName() == "type") {
+            objectType = property.getStringValue();
+            break;
+        }
+    }
+
+    if (objectType == "MOVING_PLATFORM") {
+        auto aabb = entity->get<AABBComponent>();
+        entity->assign<ObjectComponent>(Object::Type::MOVING_PLATFORM);
+        entity->assign<TextureComponent>(
+                aabb->getWidth() <= 96.0f ? TextureId::LIFT_3 : TextureId::LIFT_4);
+        LiftComponent lift;
+        lift.rangePx = 3.0f * static_cast<float>(GAME_TILE_SIZE);
+        for (const auto& property : properties) {
+            if (property.getName() == "axis") {
+                lift.axis = property.getStringValue();
+            } else if (property.getName() == "range_tiles") {
+                lift.rangePx = static_cast<float>(property.getIntValue()) * GAME_TILE_SIZE;
+            } else if (property.getName() == "speed") {
+                lift.speedPerTick = property.getFloatValue();
+            }
+        }
+        entity->assign<LiftComponent>(lift);
+        return;
+    }
+
     if (!properties.empty()) {
         for (const auto& property : properties) {
             if (property.getName() == "type") {
@@ -538,6 +728,10 @@ void GameMap::createObject(ECS::Entity *entity, std::vector<tmx::Property> prope
                             TextureId::COIN_50_7,
                             TextureId::COIN_50_8,
                     }, 12);
+                } else if (property.getStringValue() == "CASTLE") {
+                    entity->remove<SolidComponent>();
+                    entity->assign<ObjectComponent>(Object::Type::CASTLE);
+                    entity->assign<TextureComponent>(TextureId::CASTLE_SMALL);
                 }
             } else if (property.getName() == "left") {
                 if (property.getBoolValue()) entity->assign<PoleComponent>(Object::PoleDir::LEFT);

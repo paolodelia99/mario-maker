@@ -125,6 +125,60 @@ struct SquareBrick {};
 
 struct PipeComponent {};
 
+struct PortalComponent {
+    std::string id;
+    std::string targetPortalId;
+    std::string targetMap;
+    std::string direction = "down";
+    bool trigger = true;
+    std::string exitMode = "place";
+    std::string exitDirection = "up";
+};
+
+struct MapPropertiesComponent {
+    std::string nextMap;
+    std::vector<Rectangle> cameraRegions;
+};
+
+struct TransitionRequestComponent {
+    std::string targetMapPath;
+    std::string targetPortalId;
+    bool restartCurrentMap = false;
+};
+
+inline void submitTransitionRequest(ECS::World* world, const TransitionRequestComponent& request) {
+    ECS::Entity* existing = world->findFirst<TransitionRequestComponent>();
+    if (existing) {
+        existing->assign<TransitionRequestComponent>(request);
+    } else {
+        world->create()->assign<TransitionRequestComponent>(request);
+    }
+}
+
+struct PortalCooldownComponent { int ticksRemaining = 40; };
+
+struct PortalTransitComponent {
+    enum class Phase { ENTERING, EXITING };
+    Phase phase = Phase::ENTERING;
+    int ticks = 0;
+    int durationTicks = 20;
+    Vector2 startPosition{0.0f, 0.0f};
+    Vector2 endPosition{0.0f, 0.0f};
+    Vector2 originPosition{0.0f, 0.0f};
+    std::string targetPortalId;
+    std::string targetMapPath;
+};
+
+struct LiftComponent {
+    std::string axis = "vertical";
+    float rangePx = 96.0f;
+    float speedPerTick = 0.8f;
+    float dir = 1.0f;
+    float travelled = 0.0f;
+    Vector2 origin{0.0f, 0.0f};
+    bool initialized = false;
+};
+
 struct QuestionBlockComponent {
 
     QuestionBlockComponent() = default;
@@ -166,7 +220,9 @@ struct PlayerComponent {
     int right = 0;
 };
 
-struct DeadComponent {};
+struct DeadComponent {
+    int ticks = 0;
+};
 
 struct MarioComponent {};
 
@@ -349,7 +405,9 @@ namespace Object {
         COIN_10,
         COIN_30,
         COIN_50,
-        COIN
+        COIN,
+        CASTLE,
+        MOVING_PLATFORM
     };
 
     enum PoleDir {
@@ -504,6 +562,7 @@ struct CameraComponent {
     }
 
     Camera2D camera;
+    bool snap = false;
 };
 
 struct IdsMapComponent {
@@ -550,32 +609,39 @@ struct SpacialHashMapComponent {
     }
 
     std::unordered_set<int> get(int x, int y) {
-        if (x < 0 || y < 0) return {-1};
-        if (x >= width_ || y >= height_) return {-1};
-        return spacialHashmap_.at(x + y * width_);
+        if (x < 0 || y < 0 || x >= static_cast<int>(width_) || y >= static_cast<int>(height_)) {
+            return {-1};
+        }
+        auto it = spacialHashmap_.find(x + y * static_cast<int>(width_));
+        if (it == spacialHashmap_.end() || it->second.empty()) {
+            return {-1};
+        }
+        return it->second;
     }
 
     void set(unsigned int x,unsigned int y, int entId) {
         if (x < width_ && y < height_) {
+            const int key = static_cast<int>(x + y * width_);
             if (entId != -1) {
-                spacialHashmap_.at(x + y * width_).insert(entId);
-                spacialHashmap_.at(x + y * width_).erase(-1);
+                auto& cell = spacialHashmap_[key];
+                cell.erase(-1);
+                cell.insert(entId);
             } else {
-                spacialHashmap_[x + y * width_] = std::unordered_set<int>{-1};
+                spacialHashmap_.erase(key);
             }
         }
     }
 
+    // Only populated cells are stored, so clearing is O(active cells) instead
+    // of O(width * height) allocations.
     void clear() {
-        for (int i = 0; i < width_ * height_; i++) {
-            spacialHashmap_[i] = std::unordered_set<int>{-1};
-        }
+        spacialHashmap_.clear();
     }
 
 public:
     unsigned int width_;
     unsigned int height_;
-    std::map<int, std::unordered_set<int>> spacialHashmap_;
+    std::unordered_map<int, std::unordered_set<int>> spacialHashmap_;
 };
 
 struct StaticEntitiesMapComponent {};
@@ -762,7 +828,8 @@ namespace Text {
     enum Type {
         COIN_COUNTER,
         SCORE_COUNTER,
-        TIMER
+        TIMER,
+        LIFE_COUNTER
     };
 }
 

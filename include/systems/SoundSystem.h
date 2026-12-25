@@ -34,6 +34,8 @@ public:
 
 private:
     AudioManager* audioManager_;
+    bool trackingSound_ = false;
+    SoundId trackedSound_ = SoundId::STAGE_CLEAR;
 };
 
 

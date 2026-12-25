@@ -23,24 +23,36 @@ AudioManager::AudioManager() {
     musicMap_.insert({SMB1_MAIN_THEME, LoadMusicStream("../assets/audio/music/01 - Super Mario Bros.mp3")});
 }
 
-void AudioManager::playSound(SoundId soundId) {
+bool AudioManager::playSound(SoundId soundId) {
     auto it = soundMap_.find(soundId);
-    if (it != soundMap_.end()) PlaySound(it->second);
+    if (it != soundMap_.end() && IsSoundValid(it->second)) {
+        PlaySound(it->second);
+        return true;
+    }
+    return false;
+}
+
+bool AudioManager::isSoundPlaying(SoundId soundId) {
+    auto it = soundMap_.find(soundId);
+    return it != soundMap_.end() && IsSoundValid(it->second) && IsSoundPlaying(it->second);
 }
 
 AudioManager::~AudioManager() {
     for (auto soundIt = soundMap_.begin(); soundIt != soundMap_.end(); soundIt++) {
-        UnloadSound(soundIt->second);
+        if (IsSoundValid(soundIt->second)) UnloadSound(soundIt->second);
     }
 
     for (auto musicIt = musicMap_.begin(); musicIt != musicMap_.end(); musicIt++) {
-        UnloadMusicStream(musicIt->second);
+        if (IsMusicValid(musicIt->second)) UnloadMusicStream(musicIt->second);
     }
 }
 
 void AudioManager::playMusic(MusicId musicId) {
     auto it = musicMap_.find(musicId);
-    if (it != musicMap_.end()) {
+    if (it != musicMap_.end() && IsMusicValid(it->second)) {
+        if (IsMusicValid(currentMusic_)) {
+            StopMusicStream(currentMusic_);
+        }
         PlayMusicStream(it->second);
         SetMusicVolume(it->second, 1.0f);
         currentMusic_ = it->second;
@@ -50,20 +62,20 @@ void AudioManager::playMusic(MusicId musicId) {
 
 void AudioManager::pauseCurrentMusic() {
     if (!pause) {
-        PauseMusicStream(currentMusic_);
+        if (IsMusicValid(currentMusic_)) PauseMusicStream(currentMusic_);
         pause = true;
     }
 }
 
 void AudioManager::resumeCurrentMusic() {
     if (pause) {
-        ResumeMusicStream(currentMusic_);
+        if (IsMusicValid(currentMusic_)) ResumeMusicStream(currentMusic_);
         pause = false;
     }
 }
 
 void AudioManager::stopCurrentMusic() {
-    StopMusicStream(currentMusic_);
+    if (IsMusicValid(currentMusic_)) StopMusicStream(currentMusic_);
 }
 
 Music AudioManager::getCurrentMusic() {
