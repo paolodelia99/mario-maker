@@ -6,7 +6,24 @@
 #include "../include/Log.h"
 
 #include <exception>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <string>
+
+namespace {
+
+double nowMs() {
+    return std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+const char* const kSystemLabels[Perf::MAX_SYSTEMS] = {
+        "Camera", "Player", "Lift", "Enemy", "Animation", "IdsMap", "Physic",
+        "Tile", "Lifecycle", "Portal", "Timer", "Flag", "Sound", "Score"
+};
+
+} // namespace
 
 Game::Game(const char *mapName, const int screenWidth, const int screenHeight, bool secondPlayer)
 : secondPlayer(secondPlayer)
@@ -62,7 +79,9 @@ bool Game::loadLevel(const std::string& mapPath, const std::string& spawnPortalI
         mapRenderer = new MapRenderer(pMap_, SMB1_TILESET_PATH);
         currentMapPath_ = mapPath;
         initWorld(spawnPortalId);
-        Log::info("Level loaded: map=%s portal=%s", mapPath.c_str(), spawnPortalId.c_str());
+        Log::info("Level loaded: map=%s portal=%s lives=%d score=%d coins=%d",
+                  mapPath.c_str(), spawnPortalId.c_str(),
+                  progress_.lives, progress_.score, progress_.coins);
         return true;
     } catch (const std::string& e) {
         Log::error("Level load failed: %s", e.c_str());
@@ -90,10 +109,13 @@ void Game::mainLoop() {
     double lag = 0.0;
     double nextHeartbeat = startTime + 5.0;
     unsigned long long frames = 0;
+    int spikesLogged = 0;
 
     Log::info("Game loop start");
 
     while (run && !WindowShouldClose()) {
+        const double frameStartMs = nowMs();
+        profiler_.beginFrame();
         double current = GetTime();
         double elapsed = current - previous;
         previous = current;
@@ -123,27 +145,37 @@ void Game::mainLoop() {
         camera = cameraEntity ? cameraEntity->get<CameraComponent>()
                               : ECS::ComponentHandle<CameraComponent>();
 
+        int ticksThisFrame = 0;
+        const double inputStart = nowMs();
+        if (!transition_.isWorldFrozen()) {
+            handleInput();
+        }
+        profiler_.addPhase(Perf::PhaseInput, nowMs() - inputStart);
+
+        const double simStart = nowMs();
         if (!transition_.isWorldFrozen()) {
             lag += elapsed;
-
-            // Handle Inputs
-            handleInput();
 
             // Update
             int steps = 0;
             while (lag >= MS_PER_UPDATE && steps < 20) {
                 world_->tick(0.0f);
+                profiler_.recordSystemTick(world_->lastSystemTickMs.data(),
+                                           world_->lastSystemTickMs.size());
                 lag -= MS_PER_UPDATE;
                 ++steps;
+                ++ticksThisFrame;
             }
             if (lag >= MS_PER_UPDATE) lag = 0.0;
         } else {
             lag = 0.0;
         }
+        profiler_.addPhase(Perf::PhaseSimulate, nowMs() - simStart);
 
+        const double pollStart = nowMs();
         if (!transition_.isActive()) pollTransitionRequest();
-
         updateMusicStream();
+        profiler_.addPhase(Perf::PhasePollMusic, nowMs() - pollStart);
 
         // Drawing
         BeginDrawing();
@@ -164,16 +196,51 @@ void Game::mainLoop() {
             EndMode2D();
         }
 
-        // Draw scores
+        // Draw scores and HUD (FPS overlay top-right, fade overlay on top)
+        const double hudStart = nowMs();
         textRenderer_->render(world_);
+
+        // Real-time FPS overlay (top-right, screen space).
+        textRenderer_->renderFps(GetFPS());
 
         if (transition_.isActive() && transition_.fadeAlpha() > 0.0f) {
             DrawRectangle(0, 0, screenWidth_, screenHeight_,
                           Fade(BLACK, transition_.fadeAlpha()));
         }
+        profiler_.addPhase(Perf::PhaseRenderHud, nowMs() - hudStart);
 
+        const double drawStart = nowMs();
         EndDrawing();
+        profiler_.addPhase(Perf::PhaseEndDrawing, nowMs() - drawStart);
         ++frames;
+
+        profiler_.recordFrame(nowMs() - frameStartMs, static_cast<size_t>(ticksThisFrame));
+
+        if (profiler_.lastFrameWasSpike() && spikesLogged < 5) {
+            size_t topSystem = 0;
+            double topMs = -1.0;
+            const auto& systemFrameMs = profiler_.lastFrameSystemMs();
+            for (size_t i = 0; i < profiler_.lastFrameSystemCount() && i < Perf::MAX_SYSTEMS; ++i) {
+                if (systemFrameMs[i] > topMs) {
+                    topMs = systemFrameMs[i];
+                    topSystem = i;
+                }
+            }
+            const char* topName = topSystem < Perf::MAX_SYSTEMS
+                    ? kSystemLabels[topSystem] : "?";
+            auto* spikeLead = world_ ? world_->findFirst<LeadCameraComponent>() : nullptr;
+            auto spikeLeadAabb = spikeLead ? spikeLead->get<AABBComponent>()
+                                           : ECS::ComponentHandle<AABBComponent>();
+            Log::info("Perf spike: frameMs=%.2f ticks=%d topSystem=%s(%.2fms) camera=(%.1f,%.1f) player=(%.1f,%.1f) entities=%d",
+                      profiler_.lastFrameMs(), ticksThisFrame,
+                      topName, topMs,
+                      camera ? camera->camera.target.x : 0.0f,
+                      camera ? camera->camera.target.y : 0.0f,
+                      spikeLeadAabb ? spikeLeadAabb->left() : 0.0f,
+                      spikeLeadAabb ? spikeLeadAabb->top() : 0.0f,
+                      world_ ? static_cast<int>(world_->getCount()) : 0);
+            ++spikesLogged;
+        }
 
         current = GetTime();
         if (current >= nextHeartbeat) {
@@ -190,6 +257,56 @@ void Game::mainLoop() {
                       heartbeatCamera ? heartbeatCamera->camera.target.y : 0.0f,
                       leadAABB ? leadAABB->left() : 0.0f,
                       leadAABB ? leadAABB->top() : 0.0f);
+
+            const Perf::IntervalStats stats = profiler_.consumeIntervalStats();
+            Log::info("Perf: frames=%zu avgFps=%.1f frameMs avg=%.2f p50=%.2f p95=%.2f max=%.2f spikes>%.0fms=%zu simTicks=%zu tickMs avg=%.3f max=%.3f",
+                      stats.frames, stats.avgFps, stats.frameAvgMs, stats.frameP50Ms,
+                      stats.frameP95Ms, stats.frameMaxMs, profiler_.spikeThresholdMs(),
+                      stats.spikes, stats.simTicks, stats.tickAvgMs, stats.tickMaxMs);
+
+            char phaseBuffer[1024];
+            int offset = 0;
+            for (size_t i = 0; i < Perf::PHASE_COUNT && offset < static_cast<int>(sizeof(phaseBuffer)); ++i) {
+                offset += std::snprintf(phaseBuffer + offset,
+                                        sizeof(phaseBuffer) - static_cast<size_t>(offset),
+                                        "%s%s=%.3f/%.3f", i == 0 ? "" : " ",
+                                        Perf::phaseName(i), stats.phaseAvgMs[i], stats.phaseMaxMs[i]);
+            }
+            Log::info("Perf phases ms avg/max: %s", phaseBuffer);
+
+            char systemBuffer[1024];
+            offset = 0;
+            const size_t systemCount = std::min(stats.systemCount, Perf::MAX_SYSTEMS);
+            for (size_t i = 0; i < systemCount && offset < static_cast<int>(sizeof(systemBuffer)); ++i) {
+                offset += std::snprintf(systemBuffer + offset,
+                                        sizeof(systemBuffer) - static_cast<size_t>(offset),
+                                        "%s%s=%.1f/%.1f", i == 0 ? "" : " ",
+                                        kSystemLabels[i],
+                                        stats.systemAvgMs[i] * 1000.0,
+                                        stats.systemMaxMs[i] * 1000.0);
+            }
+            Log::info("Perf systems us avg/max: %s", systemBuffer);
+
+            int textures = 0, tiles = 0, enemies = 0, kinetic = 0, solids = 0;
+            int portals = 0, animated = 0;
+            if (world_) {
+                for (auto* entity : world_->each<TextureComponent>()) { (void)entity; ++textures; }
+                for (auto* entity : world_->each<TileComponent>()) { (void)entity; ++tiles; }
+                for (auto* entity : world_->each<EnemyComponent>()) { (void)entity; ++enemies; }
+                for (auto* entity : world_->each<KineticComponent>()) { (void)entity; ++kinetic; }
+                for (auto* entity : world_->each<SolidComponent>()) { (void)entity; ++solids; }
+                for (auto* entity : world_->each<PortalComponent>()) { (void)entity; ++portals; }
+                for (auto* entity : world_->each<AnimationComponent>()) { (void)entity; ++animated; }
+            }
+            Log::info("Perf entities: total=%d textures=%d tiles=%d enemies=%d kinetic=%d solids=%d portals=%d animated=%d chunks bg=%zu/%zu gfx=%zu/%zu",
+                      world_ ? static_cast<int>(world_->getCount()) : 0,
+                      textures, tiles, enemies, kinetic, solids, portals, animated,
+                      mapRenderer ? mapRenderer->lastDrawnBackgroundChunks() : 0,
+                      mapRenderer ? mapRenderer->backgroundChunkCount() : 0,
+                      mapRenderer ? mapRenderer->lastDrawnGraphicsChunks() : 0,
+                      mapRenderer ? mapRenderer->graphicsChunkCount() : 0);
+
+            spikesLogged = 0;
             nextHeartbeat = current + 5.0;
         }
     }
@@ -261,7 +378,7 @@ void Game::initWorld(const std::string& spawnPortalId) {
     registerSystems();
 
     Log::info("World init: text entities");
-    initTextEntities(progress_.score, progress_.coins);
+    initTextEntities(progress_.score, progress_.coins, progress_.lives);
 
     Log::info("World init: music");
     startMusic();
@@ -453,17 +570,22 @@ void Game::initIdsMap() {
 }
 
 void Game::render(float d) {
-    mapRenderer->renderBackground(world_);
-    textureRenderer->renderTextureEntities(world_, d);
-    textureRenderer->renderTileCollisionRect(world_);
-    enemiesRenderer->renderUnderTileEnemies(world_, d);
-    objectRenderer->render(world_);
-    mapRenderer->render(world_, d);
-    enemiesRenderer->renderOverTileEnemies(world_, d);
-    textRenderer_->renderScoreTextComponents(world_);
+    const auto timed = [this](Perf::Phase phase, auto&& fn) {
+        const double start = nowMs();
+        fn();
+        profiler_.addPhase(phase, nowMs() - start);
+    };
+    timed(Perf::PhaseRenderBackground, [this] { mapRenderer->renderBackground(world_); });
+    timed(Perf::PhaseRenderEntities, [this, d] { textureRenderer->renderTextureEntities(world_, d); });
+    timed(Perf::PhaseRenderTileRects, [this] { textureRenderer->renderTileCollisionRect(world_); });
+    timed(Perf::PhaseRenderEnemiesUnder, [this, d] { enemiesRenderer->renderUnderTileEnemies(world_, d); });
+    timed(Perf::PhaseRenderObjects, [this] { objectRenderer->render(world_); });
+    timed(Perf::PhaseRenderMapGraphics, [this, d] { mapRenderer->render(world_, d); });
+    timed(Perf::PhaseRenderEnemiesOver, [this, d] { enemiesRenderer->renderOverTileEnemies(world_, d); });
+    timed(Perf::PhaseRenderScoreText, [this] { textRenderer_->renderScoreTextComponents(world_); });
 }
 
-void Game::initTextEntities(int scoreInit, int coinInit) {
+void Game::initTextEntities(int scoreInit, int coinInit, int livesInit) {
     auto toHud = [](int v) -> u_int16_t {
         if (v <= 0) return 0;
         if (v > 65535) return 65535;
@@ -475,6 +597,12 @@ void Game::initTextEntities(int scoreInit, int coinInit) {
             Text::Type::COIN_COUNTER,
             Vector2{20.0f, 20.0f},
             toHud(coinInit));
+
+    auto livesText = world_->create();
+    livesText->assign<TextComponent>(
+            Text::Type::LIFE_COUNTER,
+            Vector2{92.0f, 20.0f},
+            toHud(livesInit));
 
     auto scoreCounterText = world_->create();
     scoreCounterText->assign<TextComponent>(
@@ -511,9 +639,13 @@ void Game::pollTransitionRequest() {
 
     LevelTransitionRequest lr;
     if (req.restartCurrentMap) {
-        lr.mapPath = currentMapPath_;
+        GameRules::LifeLossPlan plan =
+                GameRules::planLifeLoss(progress_, currentMapPath_, initialMapPath_);
+        lr.mapPath = plan.mapPath;
         lr.portalId = "";
         lr.restartCurrent = true;
+        Log::info("Life lost: gameOver=%d livesRemaining=%d targetMap=%s",
+                  plan.gameOver ? 1 : 0, progress_.lives, plan.mapPath.c_str());
     } else {
         lr.mapPath = req.targetMapPath;
         lr.portalId = req.targetPortalId;

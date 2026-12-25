@@ -3,6 +3,8 @@
 //
 #include "TextRenderer.h"
 
+#include <cstdio>
+
 TextRenderer::TextRenderer() {
     textFont = LoadFontEx(FONT_FILE_NAME, 16, 0, 250);
 }
@@ -27,6 +29,9 @@ void TextRenderer::render(ECS::World *world) {
             case Text::Type::COIN_COUNTER:
                 s = "x " + s;
                 break;
+            case Text::Type::LIFE_COUNTER:
+                s = "LIVES " + s;
+                break;
             case Text::Type::TIMER:
                 break;
             default:
@@ -49,4 +54,15 @@ void TextRenderer::renderScoreTextComponents(ECS::World *world) {
             DrawTextEx(textFont, pchar, gameTextComponent->position, 12, 1, WHITE);
         }
     });
+}
+
+void TextRenderer::renderFps(int fps) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "FPS %d", fps);
+    const float fontSize = 12.0f;
+    const Vector2 size = MeasureTextEx(textFont, text, fontSize, 1.0f);
+    const float x = static_cast<float>(GetScreenWidth()) - size.x - 8.0f;
+    DrawRectangle(static_cast<int>(x) - 3, 2, static_cast<int>(size.x) + 6,
+                  static_cast<int>(size.y) + 4, Fade(BLACK, 0.45f));
+    DrawTextEx(textFont, text, Vector2{x, 4.0f}, fontSize, 1.0f, WHITE);
 }

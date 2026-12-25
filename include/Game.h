@@ -10,7 +10,9 @@
 #include "ECS.h"
 #include "Constants.h"
 #include "GameMap.h"
+#include "GameRules.h"
 #include "AudioManager.h"
+#include "FrameProfiler.h"
 #include "LevelTransition.h"
 #include "renderers/MapRenderer.h"
 #include "renderers/TextureRenderer.h"
@@ -41,13 +43,6 @@ public:
     virtual ~Game();
 
 private:
-    struct PlayerProgress {
-        int score = 0;
-        int coins = 0;
-        bool super = false;
-        bool flame = false;
-    };
-
     void unloadWorld();
 
     bool loadLevel(const std::string& mapPath, const std::string& spawnPortalId = "");
@@ -64,7 +59,8 @@ private:
 
     void render(float d);
 
-    void initTextEntities(int scoreInit = 0, int coinInit = 0);
+    void initTextEntities(int scoreInit = 0, int coinInit = 0,
+                          int livesInit = GameRules::STARTING_LIVES);
 
     void startMusic();
 
@@ -93,7 +89,8 @@ private:
     std::string initialMapPath_;
     std::string currentMapPath_;
     LevelTransitionController transition_;
-    PlayerProgress progress_;
+    GameRules::Progress progress_;
+    Perf::FrameProfiler profiler_;
 };
 
 

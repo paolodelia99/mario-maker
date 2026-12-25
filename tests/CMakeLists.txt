@@ -33,6 +33,7 @@ set(TEST_SOURCES
     test_level_transition.cpp
     test_world1_maps.cpp
     test_fireball.cpp
+    test_lives.cpp
     test_frame_profiler.cpp
 )
 
@@ -42,6 +43,7 @@ add_executable(mario_maker_tests
     ${CMAKE_SOURCE_DIR}/src/GameMap.cpp
     ${CMAKE_SOURCE_DIR}/src/Log.cpp
     ${CMAKE_SOURCE_DIR}/src/LevelTransition.cpp
+    ${CMAKE_SOURCE_DIR}/src/GameRules.cpp
 )
 
 target_include_directories(mario_maker_tests PRIVATE

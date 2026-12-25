@@ -19,6 +19,8 @@ public:
 
     void renderScoreTextComponents(ECS::World *world);
 
+    void renderFps(int fps);
+
 private:
     Font textFont;
 };
