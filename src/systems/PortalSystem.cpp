@@ -17,7 +17,43 @@ void zeroKinetic(ECS::Entity* entity) {
     }
 }
 
+bool isEligiblePortalPlayer(ECS::Entity* player) {
+    if (!player || !player->has<PlayerComponent, AABBComponent, CommandComponent>()) {
+        return false;
+    }
+    auto command = player->get<CommandComponent>();
+    auto playerComponent = player->get<PlayerComponent>();
+    return command->enable &&
+           !player->has<PortalTransitComponent>() &&
+           !player->has<PortalCooldownComponent>() &&
+           !player->has<FrozenComponent>() &&
+           !player->has<DeadComponent>() &&
+           !playerComponent->sit &&
+           !playerComponent->greet;
+}
+
 } // namespace
+
+bool PortalSystem::isTriggeringPortal(ECS::World* world, ECS::Entity* player) {
+    if (!world || !isEligiblePortalPlayer(player)) {
+        return false;
+    }
+    const Command currentCommand = player->get<CommandComponent>()->currentCommand_;
+    const bool grounded = player->has<BottomCollisionComponent>();
+    auto playerAabb = player->get<AABBComponent>();
+
+    for (auto* portalEntity : world->each<PortalComponent, AABBComponent>()) {
+        auto portal = portalEntity->get<PortalComponent>();
+        if (!portal->trigger) {
+            continue;
+        }
+        if (CheckCollisionRecs(playerAabb->collisionBox_, portalEntity->get<AABBComponent>()->collisionBox_) &&
+            matchesPortalInput(portal->direction, currentCommand, grounded)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 Rectangle computeArrivalPlayerRect(const AABBComponent& portalBox,
                                    const PortalComponent& portal,
@@ -300,17 +336,10 @@ void PortalSystem::tick(ECS::World* world, float delta) {
     std::vector<TriggerCandidate> candidates;
 
     for (auto* player : world->each<PlayerComponent, AABBComponent, CommandComponent>()) {
-        auto command = player->get<CommandComponent>();
-        auto playerComponent = player->get<PlayerComponent>();
-        if (!command->enable ||
-            player->has<PortalTransitComponent>() ||
-            player->has<PortalCooldownComponent>() ||
-            player->has<FrozenComponent>() ||
-            player->has<DeadComponent>() ||
-            playerComponent->sit ||
-            playerComponent->greet) {
+        if (!isEligiblePortalPlayer(player)) {
             continue;
         }
+        auto command = player->get<CommandComponent>();
 
         const Command currentCommand = command->currentCommand_;
         const bool grounded = player->has<BottomCollisionComponent>();

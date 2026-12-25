@@ -13,6 +13,7 @@
 #include "systems/PortalSystem.h"
 #include "systems/IdsMapSystem.h"
 #include "systems/PhysicSystem.h"
+#include "systems/PlayerSystem.h"
 
 namespace {
 
@@ -433,4 +434,101 @@ TEST_F(PortalSystemTest, LandsOnRealStaticPipeWithPhysicThenDucksIntoPortal) {
     player->get<CommandComponent>()->currentCommand_ = DUCK;
     scope.world->tick(0.0f);
     EXPECT_TRUE(player->has<PortalTransitComponent>());
+}
+
+TEST_F(PortalSystemTest, SlowPipeSlideDurationsAndTriggerInvincibilityHelpers) {
+    EXPECT_EQ(PortalSystem::ENTER_TICKS, 40);
+    EXPECT_EQ(PortalSystem::EMERGE_TICKS, 48);
+
+    WorldScope scope;
+    addPortal(scope.world, "entrance", Rectangle{320.0f, 264.0f, 64.0f, 24.0f}, "down", true, "dest");
+    addPortal(scope.world, "dest", Rectangle{1000.0f, 320.0f, 64.0f, 32.0f},
+              "down", false, "", "", "emerge", "up");
+    ECS::Entity* player = makePlayer(scope.world, 336.0f, 240.0f, true);
+    auto command = player->get<CommandComponent>();
+    command->currentCommand_ = DUCK;
+    scope.world->registerSystem(new PortalSystem());
+
+    EXPECT_TRUE(PortalSystem::isTriggeringPortal(scope.world, player));
+
+    scope.world->tick(0.0f);
+    ASSERT_TRUE(player->has<PortalTransitComponent>());
+    for (int i = 0; i < 20; ++i) {
+        scope.world->tick(0.0f);
+    }
+    ASSERT_TRUE(player->has<PortalTransitComponent>());
+    EXPECT_EQ(player->get<PortalTransitComponent>()->phase, PortalTransitComponent::Phase::ENTERING);
+
+    for (int i = 0; i < 20; ++i) {
+        scope.world->tick(0.0f);
+    }
+    ASSERT_TRUE(player->has<PortalTransitComponent>());
+    EXPECT_EQ(player->get<PortalTransitComponent>()->phase, PortalTransitComponent::Phase::EXITING);
+    EXPECT_EQ(player->get<PortalTransitComponent>()->ticks, 0);
+
+    for (int i = 0; i < 24; ++i) {
+        scope.world->tick(0.0f);
+    }
+    EXPECT_TRUE(player->has<PortalTransitComponent>());
+    EXPECT_EQ(player->get<PortalTransitComponent>()->phase, PortalTransitComponent::Phase::EXITING);
+}
+
+TEST_F(PortalSystemTest, TriggeringPredicateRequiresInputGroundOverlapAndEligibility) {
+    {
+        WorldScope scope;
+        addPortal(scope.world, "entrance", Rectangle{320.0f, 264.0f, 64.0f, 24.0f}, "down", true, "dest");
+        ECS::Entity* player = makePlayer(scope.world, 336.0f, 240.0f, true);
+        auto command = player->get<CommandComponent>();
+        command->currentCommand_ = DUCK;
+        EXPECT_TRUE(PortalSystem::isTriggeringPortal(scope.world, player));
+
+        command->currentCommand_ = NONE_COMMAND;
+        EXPECT_FALSE(PortalSystem::isTriggeringPortal(scope.world, player));
+
+        command->currentCommand_ = DUCK;
+        player->remove<BottomCollisionComponent>();
+        EXPECT_FALSE(PortalSystem::isTriggeringPortal(scope.world, player));
+
+        player->assign<BottomCollisionComponent>();
+        player->get<AABBComponent>()->collisionBox_.x = 0.0f;
+        EXPECT_FALSE(PortalSystem::isTriggeringPortal(scope.world, player));
+
+        player->get<AABBComponent>()->collisionBox_.x = 336.0f;
+        player->assign<PortalCooldownComponent>(PortalCooldownComponent{10});
+        EXPECT_FALSE(PortalSystem::isTriggeringPortal(scope.world, player));
+    }
+    {
+        WorldScope scope;
+        addPortal(scope.world, "entrance", Rectangle{320.0f, 264.0f, 64.0f, 24.0f}, "down", false, "dest");
+        ECS::Entity* player = makePlayer(scope.world, 336.0f, 240.0f, true);
+        player->get<CommandComponent>()->currentCommand_ = DUCK;
+        EXPECT_FALSE(PortalSystem::isTriggeringPortal(scope.world, player));
+    }
+}
+
+TEST_F(PortalSystemTest, EnemyCollisionIsIgnoredWhileTriggeringOrInTransit) {
+    WorldScope scope;
+    scope.world->registerSystem(new PlayerSystem());
+    addPortal(scope.world, "entrance", Rectangle{320.0f, 264.0f, 64.0f, 24.0f}, "down", true, "dest");
+
+    ECS::Entity* player = makePlayer(scope.world, 336.0f, 240.0f, true);
+    player->get<CommandComponent>()->currentCommand_ = DUCK;
+    ECS::Entity* enemy = scope.world->create();
+    enemy->assign<EnemyComponent>(Enemy::GOOMBA);
+
+    scope.world->emit<EnemyCollisionEvent>(EnemyCollisionEvent(player, enemy));
+    EXPECT_FALSE(player->has<DeadComponent>());
+    EXPECT_TRUE(player->has<CommandComponent>());
+    EXPECT_TRUE(player->has<GravityComponent>());
+
+    player->assign<PortalTransitComponent>();
+    player->get<CommandComponent>()->currentCommand_ = NONE_COMMAND;
+    scope.world->emit<EnemyCollisionEvent>(EnemyCollisionEvent(player, enemy));
+    EXPECT_FALSE(player->has<DeadComponent>());
+    EXPECT_TRUE(player->has<CommandComponent>());
+
+    player->remove<PortalTransitComponent>();
+    scope.world->emit<EnemyCollisionEvent>(EnemyCollisionEvent(player, enemy));
+    EXPECT_TRUE(player->has<DeadComponent>());
+    EXPECT_FALSE(player->has<CommandComponent>());
 }

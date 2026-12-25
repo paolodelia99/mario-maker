@@ -17,12 +17,14 @@ Vector2 portalTravelVector(const std::string& direction);
 
 class PortalSystem : public ECS::EntitySystem {
 public:
-    static constexpr int ENTER_TICKS = 20;
-    static constexpr int EMERGE_TICKS = 24;
+    static constexpr int ENTER_TICKS = 40;
+    static constexpr int EMERGE_TICKS = 48;
     static constexpr float SLIDE_DISTANCE = 48.0f;
     static constexpr int COOLDOWN_TICKS = 40;
 
     void tick(ECS::World* world, float delta) override;
+
+    static bool isTriggeringPortal(ECS::World* world, ECS::Entity* player);
 
     static void startEntrance(ECS::Entity* player,
                               const PortalComponent& entrance,

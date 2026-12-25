@@ -5,6 +5,41 @@
 #include <cmath>
 #include <unordered_set>
 #include "PhysicSystem.h"
+#include "systems/PortalSystem.h"
+
+namespace {
+
+bool playerIsPipeInvincible(ECS::Entity* player) {
+    if (!player || !player->has<PlayerComponent>()) return false;
+    if (player->has<PortalTransitComponent>()) return true;
+    return PortalSystem::isTriggeringPortal(player->getWorld(), player);
+}
+
+void breakBrick(ECS::World* world, ECS::Entity* brick) {
+    auto aabb = brick->get<AABBComponent>();
+    int x = (int) std::round(aabb->left() / GAME_TILE_SIZE);
+    int y = (int) std::round(aabb->top() / GAME_TILE_SIZE);
+    float left = aabb->left();
+    float top = aabb->top();
+    if (ECS::Entity* mapEntity = world->findFirst<IdsMapComponent, StaticEntitiesMapComponent>()) {
+        mapEntity->get<IdsMapComponent>()->set(-1, x, y);
+    }
+    world->destroy(brick);
+    world->emit<BreakEvent>({left, top});
+}
+
+bool breakBrickWithFireball(ECS::Entity* ent1, ECS::Entity* ent2) {
+    if (!ent1 || !ent2 || ent1->isPendingDestroy() || ent2->isPendingDestroy()) return false;
+    if (!ent1->has<FireBulletComponent>() || !ent2->has<BreakableComponent, AABBComponent>()) {
+        return false;
+    }
+    ECS::World* world = ent1->getWorld();
+    breakBrick(world, ent2);
+    world->destroy(ent1);
+    return true;
+}
+
+} // namespace
 
 PhysicSystem::PhysicSystem() {
 
@@ -64,6 +99,10 @@ void PhysicSystem::checkYCollision(Entity *ent1, Entity *ent2) {
 
     Rectangle collisionRect = GetCollisionRec(kineticEntityCollBox, objCollisionBox);
 
+    if (collisionRect.height > 0.0f && breakBrickWithFireball(ent1, ent2)) {
+        return;
+    }
+
     // Check y collision
     if (collisionRect.height != 0 && collisionRect.height != aabb->collisionBox_.height) {
         if (validYCollision(ent1, ent2) && !checkCollisionWithObject(ent1, ent2)) {
@@ -120,6 +159,10 @@ void PhysicSystem::checkXCollision(Entity *ent1, Entity *ent2) {
     }
 
     Rectangle collisionRect = GetCollisionRec(kineticEntityCollBox, objCollisionBox);
+
+    if (collisionRect.width > 0.0f && breakBrickWithFireball(ent1, ent2)) {
+        return;
+    }
 
     if (collisionRect.width != 0 && collisionRect.width != aabb->collisionBox_.width) {
         if (validXCollision(ent1, ent2) && !checkCollisionWithObject(ent1, ent2)) {
@@ -219,8 +262,10 @@ void PhysicSystem::checkKineticStaticCollisions(World *world) {
                 if (!object->has<AABBComponent, SolidComponent, TileComponent>()) continue;
 
                 checkYCollision(ent, object);
+                if (ent->isPendingDestroy()) break;
 
                 checkXCollision(ent, object);
+                if (ent->isPendingDestroy()) break;
             }
         }
     } else {
@@ -319,7 +364,13 @@ std::unordered_set<int> PhysicSystem::getNeighborIds(ComponentHandle<IdsMapCompo
 
     //todo change this hardcoded stuff
     if (height == 1 && width == 1) {
+        // Center-based cell (16px bodies such as fireballs are not tile aligned) and
+        // include the body's own cell so overlap with a solid tile in the center cell
+        // is never skipped.
+        x = (int) std::floor((aabb->left() + aabb->collisionBox_.width / 2.0f) / GAME_TILE_SIZE);
+        y = (int) std::floor((aabb->top() + aabb->collisionBox_.height / 2.0f) / GAME_TILE_SIZE);
         neighbors = {
+                map->get(x, y),
                 map->get(x + 1, y),
                 map->get(x - 1, y),
                 map->get(x, y + 1),
@@ -371,7 +422,10 @@ std::vector<std::unordered_set<int>> PhysicSystem::getNeighborIds(ComponentHandl
 
     //todo change this hardcoded stuff
     if (height == 1 && width == 1) {
+        x = (int) std::floor((aabb->left() + aabb->collisionBox_.width / 2.0f) / 32.0f);
+        y = (int) std::floor((aabb->top() + aabb->collisionBox_.height / 2.0f) / 32.0f);
         neighbors = {
+                map->get(x, y),
                 map->get(x + 1, y),
                 map->get(x - 1, y),
                 map->get(x, y + 1),
@@ -433,17 +487,9 @@ void PhysicSystem::checkIfOutsideWorld(World *world) {
 }
 
 void PhysicSystem::checkIfBreakComponent(Entity *ent1, Entity *ent2) {
-    World* world = ent1->getWorld();
-    ComponentHandle<IdsMapComponent> objMap = world->findFirst<IdsMapComponent, StaticEntitiesMapComponent>()->get<IdsMapComponent>();
-
     if (ent1->has<PlayerComponent>() && ent2->has<BreakableComponent, AABBComponent>()) {
         if (ent1->has<SuperComponent>() || ent1->has<SuperFlameComponent>() || ent1->has<MegaComponent>()) {
-            auto aabbBreakable = ent2->get<AABBComponent>();
-            int x = (int) std::round(aabbBreakable->left() / GAME_TILE_SIZE);
-            int y = (int) std::round(aabbBreakable->top() / GAME_TILE_SIZE);
-            world->destroy(ent2);
-            objMap->set(-1, x, y);
-            world->emit<BreakEvent>({aabbBreakable->left(), aabbBreakable->top()});
+            breakBrick(ent1->getWorld(), ent2);
         }
     }
 }
@@ -452,11 +498,13 @@ void PhysicSystem::checkXEnemyCollision(Entity *ent1, Entity *ent2) {
     World* world = ent1->getWorld();
 
     if (ent1->has<PlayerComponent>() && ent2->has<EnemyComponent>()) {
-        EnemyCollisionEvent event{ent1, ent2};
-        if (!ent1->has<FrozenComponent>()) world->emit<EnemyCollisionEvent>(event);
+        if (!playerIsPipeInvincible(ent1) && !ent1->has<FrozenComponent>()) {
+            world->emit<EnemyCollisionEvent>(EnemyCollisionEvent{ent1, ent2});
+        }
     } else if (ent1->has<EnemyComponent>() && ent2->has<PlayerComponent>()) {
-        EnemyCollisionEvent event{ent2, ent1};
-        if (!ent2->has<FrozenComponent>()) world->emit<EnemyCollisionEvent>(event);
+        if (!playerIsPipeInvincible(ent2) && !ent2->has<FrozenComponent>()) {
+            world->emit<EnemyCollisionEvent>(EnemyCollisionEvent{ent2, ent1});
+        }
     } else if (ent1->has<FireBulletComponent>() && ent2->has<EnemyComponent>()) {
         world->emit<KillEnemyEvent>(KillEnemyEvent(ent2, true));
     } else if (ent2->has<FireBulletComponent>() && ent1->has<EnemyComponent>()) {
@@ -637,6 +685,13 @@ void enemyOverPlayer(Entity* player, Entity* enemy) {
 
 void PhysicSystem::checkYEnemyCollision(Entity *ent1, Entity *ent2) {
     World* world = ent1->getWorld();
+
+    if (ent1->has<PlayerComponent>() && ent2->has<EnemyComponent>() && playerIsPipeInvincible(ent1)) {
+        return;
+    }
+    if (ent2->has<PlayerComponent>() && ent1->has<EnemyComponent>() && playerIsPipeInvincible(ent2)) {
+        return;
+    }
 
     if (ent1->has<PlayerComponent>() && ent2->has<EnemyComponent>()) {
         if (ent1->has<TopCollisionComponent>() && ent2->has<BottomCollisionComponent>()) {
