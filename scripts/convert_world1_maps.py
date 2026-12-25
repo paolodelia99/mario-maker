@@ -234,7 +234,9 @@ ENEMY_LISTS = {
 CANOPY_END_GOOMBAS = [(132, 13), (134, 13)]
 
 GROUND_CATEGORIES = {"ground_brown", "ground_cyan", "canopy"}
-SQUARE_CATEGORIES = {"hard_brown", "hard_cyan", "cyan_brick", "stem"}
+# 1-3 trunks (`stem`) are pass-through background art only: the canopy top stays
+# solid/collidable while the trunk body renders as a background decoration.
+SQUARE_CATEGORIES = {"hard_brown", "hard_cyan", "cyan_brick"}
 
 TILE_LAYER_ORDER = ("background", "graphics")
 OBJECT_GROUP_ORDER = (
@@ -977,6 +979,22 @@ def build_level(
         if cat == "pipe_cell"
     }
     solid_cells = collect_solid_cells(level_key, category_grid)
+    stem_cells = {
+        (col, row)
+        for row, cats in enumerate(category_grid)
+        for col, cat in enumerate(cats)
+        if cat == "stem"
+    }
+    if stem_cells & solid_cells:
+        raise ValueError(
+            f"{level_key}: 1-3 trunks must be pass-through background, not solid: "
+            f"{sorted(stem_cells & solid_cells)[:5]}"
+        )
+    for col, row in sorted(stem_cells):
+        if graphics[row][col] != 35:
+            raise ValueError(
+                f"{level_key}: 1-3 trunk cell ({col},{row}) must keep background graphics GID 35"
+            )
     layers = build_collider_layers(level_key, category_grid)
     enemies = build_enemy_list(level_key, category_grid, solid_cells)
     layers["enemies"] = build_enemy_objects(enemies)

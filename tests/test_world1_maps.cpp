@@ -798,3 +798,23 @@ TEST_F(World1Maps, StandaloneWorld13MapLoadsAndValidates) {
     expectPortalGraphResolves(tmx, portalsById, false);
     expectArrivalAndTriggerGeometryClear(tmx);
 }
+
+TEST_F(World1Maps, World13TrunksArePassThroughWhileCanopyTopsStaySolid) {
+    LoadedTmx tmx(assetMapPath("world_1_3.tmx"));
+    auto solidAt = [&](int col, int row) {
+        const Rectangle cell = tileRect(col, row, 1, 1);
+        for (const Rectangle& solid : staticSolidBoxes(tmx.world)) {
+            if (overlapArea(cell, solid) > 0.0f) return true;
+        }
+        return false;
+    };
+    // Canopy samples stay solid and rendered.
+    EXPECT_TRUE(solidAt(40, 4));
+    EXPECT_TRUE(solidAt(41, 4));
+    EXPECT_TRUE(solidAt(46, 4));
+    // Trunk (`stem`) samples are background decoration only, not colliders.
+    EXPECT_FALSE(solidAt(41, 5));
+    EXPECT_FALSE(solidAt(19, 13));
+    EXPECT_FALSE(solidAt(19, 14));
+    EXPECT_FALSE(solidAt(25, 12));
+}
